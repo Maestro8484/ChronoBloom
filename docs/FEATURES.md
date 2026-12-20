@@ -68,8 +68,7 @@
   - All reminder animations use the reminder palette, capped by a shared `NUDGE_CEIL` (205/255) so a nudge reads as a swell, never an alert flash -- an ask, not an alarm
   - Enable/disable toggle
   - Configurable per-day schedule (Sun-Sat)
-  - **Gentle escalation** (v2.31.0) -- from the second unacknowledged nudge on, the same swell plays a second time ~6 s after the first: it asks twice, at the same brightness, never louder. Before v2.31.0 every nudge was identical and played once
-  - **Button acknowledgment** (v2.31.0) -- pressing either physical button during a nudge or within ~15 s after acknowledges it: escalation clears and the interval restarts. The ack press does not adjust the time; later presses do, as usual
+  - **Every nudge is the same ask** (v2.33.0) -- the v2.31.0 button acknowledgment and the escalation that depended on it were removed. A nudge is not something you call off; the buttons set the time and nothing else, and the tenth nudge asks the same way the first did
   - **Quick nudge control** (v2.31.0) -- a Focus nudges row in the web UI Quick controls: on/off + interval + save, two taps from landing
   - **Preset buttons** (v2.31.0) -- Pomodoro 25m / Check-in 30m / Hourly buttons in the reminder section fill the common setups in one click
   - **24h window** (v2.31.0) -- start hour == end hour now means always-on (previously a zero-width window that never fired)
@@ -94,6 +93,7 @@
 - ✅ **Time controls** -- Manual set, browser sync, NTP sync, increment/decrement (WebUI); physical buttons re-added v2.0.6 (GPIO5=UP, GPIO9=DOWN)
 - ✅ **Display settings** -- Day/night brightness, schedule hours
 - ✅ **Ring controls** -- 9 color elements: outer marker, outer fill, seconds, minutes, hours, middle face, inner face, inner hour, center (levels where applicable), plus the petal depth slider
+- ✅ **Minute glow** (v2.36.0, reworked v2.36.1) -- a Glow slider under Minute hand (0-50, default 35) lights the LED on each side of the minute hand in the hand's own color, dimmer, so the minute hand reads as a small bloom against the hour marks. 0 = the one-LED hand. Each step holds the hand's color mix at the current room level; a dark room has fewer steps, so neighboring values can match, and a very dark hand color may show no glow in the darkest room. Stored in NVS, not the EEPROM blob
 - ✅ **Animation controls** -- Second trail, progress ring, hourly chime, status animations, interval animations, palette/speed/brightness/trail controls
 - ✅ **Animation preview** -- Preview button on every animation selector; Animation Style panel with live preview by type
 - ✅ **12-hour AM/PM display** -- Clock header shows 12h format with AM/PM

@@ -30,10 +30,15 @@ function Get-Diag([string]$addr, [int]$timeoutSec = 6) {
 function Find-Clocks {
     # One process, 254 concurrent requests. Do NOT use Start-Job per address:
     # that spawns 254 PowerShell processes and effectively never finishes.
-    $local = (Get-NetIPAddress -AddressFamily IPv4 |
-              Where-Object { $_.PrefixOrigin -in 'Dhcp','Manual' -and $_.IPAddress -notlike '169.254.*' -and $_.IPAddress -ne '127.0.0.1' } |
-              Sort-Object -Property SkipAsSource, InterfaceMetric |
-              Select-Object -First 1).IPAddress
+    # The adapter that carries the default route is the one on the home network;
+    # VPN, Hyper-V and WSL adapters do not, so picking by route avoids scanning them.
+    $route = Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue |
+             Sort-Object -Property RouteMetric | Select-Object -First 1
+    $local = $null
+    if ($route) {
+        $local = (Get-NetIPAddress -AddressFamily IPv4 -InterfaceIndex $route.InterfaceIndex -ErrorAction SilentlyContinue |
+                  Where-Object { $_.IPAddress -notlike '169.254.*' } | Select-Object -First 1).IPAddress
+    }
     if (-not $local) { return @() }
     $prefix = ($local -split '\.')[0..2] -join '.'
     Write-Host ("      looking for clocks on {0}.1 - {0}.254 ..." -f $prefix) -ForegroundColor DarkGray
@@ -138,7 +143,7 @@ if ($d.clock_pixel_count -ne 97) {
 if ($CheckOnly) { Write-Host '  (check only - nothing built, nothing written)' -ForegroundColor DarkGray; exit 0 }
 
 $ok = Read-Host '  Send new firmware to this board? (y/N)'
-if ($ok -notmatch '^[Yy]') { Write-Host '  Cancelled. Nothing written.' -ForegroundColor DarkGray; exit 0 }
+if ($ok -notmatch '^[Yy]') { Write-Host '  Canceled. Nothing written.' -ForegroundColor DarkGray; exit 0 }
 
 Write-Host ''
 Write-Host '[2/3] Building ...'

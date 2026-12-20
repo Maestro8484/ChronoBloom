@@ -140,11 +140,25 @@ Example IPs in this document use the documentation range `192.0.2.x`; your devic
 ---
 
 ### `GET /diag`
-**Description**: One-call diagnostics: uptime, firmware and settings version, time, NTP state, WiFi state, lux and the full brightness chain, ring levels, power-limiter state, animation state, timezone, save count
+**Description**: One-call diagnostics: uptime, firmware and settings version, time, NTP state, WiFi state, lux and the full brightness chain, ring levels, power-limiter state, animation state, status-cue state, HTTP write history, timezone, save count
 
-**Response fields** (JSON): `uptime_sec`, `firmware_version`, `settings_version`, `time`, `ntp_synced`, `ntp_last_delta_sec`, `wifi_status`, `wifi_ssid`, `wifi_rssi`, `wifi_ip`, `lux`, `brightness_target`, `brightness_ramped`, `effective_brightness`, `outer_marker_level`, `outer_filler_level`, `hours_level`, `middle_hour_level`, `inner_hour_level`, `center_level`, `middle_ambient_scale`, `inner_ambient_scale`, `button_event_count`, `free_heap`, `clock_pixel_count`, `ring_pixel_offset`, `default_outer_ring_offset`, `outer_ring_offset`, `anim_phase`, `last_anim_source`, `last_anim_mode`, `display_sleep`, `reel_active`, `master_fade`, `est_milliamps`, `limiter_brightness`, `max_milliamps`, `timezone`, `settings_save_count`
+**Response fields** (JSON): `uptime_sec`, `firmware_version`, `settings_version`, `time`, `ntp_synced`, `ntp_last_delta_sec`, `wifi_status`, `wifi_ssid`, `wifi_rssi`, `wifi_ip`, `lux`, `brightness_target`, `brightness_ramped`, `effective_brightness`, `outer_marker_level`, `outer_filler_level`, `hours_level`, `middle_hour_level`, `inner_hour_level`, `center_level`, `middle_ambient_scale`, `inner_ambient_scale`, `button_event_count`, `free_heap`, `clock_pixel_count`, `ring_pixel_offset`, `default_outer_ring_offset`, `outer_ring_offset`, `anim_phase`, `last_anim_source`, `last_anim_mode`, `display_sleep`, `reel_active`, `master_fade`, `est_milliamps`, `limiter_brightness`, `max_milliamps`, `status_mode`, `status_ms_left`, `status_arm_count`, `write_count`, `last_write_route`, `last_write_ip`, `last_write_sec_ago`, `timezone`, `settings_save_count`
 
 `effective_brightness` is computed through the same `autoSpanMap()` the renderer uses, so `/diag` can never disagree with what the LEDs are doing.
+
+**Status-cue and write fields** (added v2.35.7, for diagnosing a status chase that will not stop; the long-uptime case, a clock up about 25 days or more, was a timer bug fixed in v2.35.8):
+
+| Field | Meaning |
+|---|---|
+| `status_mode` | The status cue on screen right now: `none`, `wifi_connecting`, `wifi_ok`, `wifi_fail`, `button`, `time_sync`, `settings_saved`, `ota_update`, `ota_success`, `ota_failed`, `time_unset` |
+| `status_ms_left` | Milliseconds until that cue expires, 0 when none is active |
+| `status_arm_count` | Every `setStatus()` call since boot. Climbing while the inner ring chases means something keeps re-arming the cue |
+| `write_count` | Every POST to a route that can arm a status cue, since boot |
+| `last_write_route` | The route of the most recent such POST, e.g. `/settings` |
+| `last_write_ip` | The client that sent it |
+| `last_write_sec_ago` | Seconds since that write, or -1 if there has been none |
+
+A cue from a web write lasts 700-1500 ms; boot WiFi, the clock buttons and a firmware update also show cues, up to 20 s while WiFi connects and 60 s during an update. So if `status_mode` is not `none` for minutes on end on v2.35.8 or later, read `last_write_ip` and `write_count`: a climbing count points at a browser tab or script, and a flat count points inside the firmware.
 
 ---
 
@@ -208,6 +222,7 @@ Example IPs in this document use the documentation range `192.0.2.x`; your devic
   "progressLevel": 90,
   "progressStyle": 0,
   "petalDepth": 45,
+  "minuteGlow": 35,
   "timezone": "MST7MDT,M3.2.0,M11.1.0",
   "tzConfigured": true,
   "hasUserDefaults": false
@@ -396,6 +411,7 @@ type=hour&mode=4
 
 **Ring Levels** (int, 0-255):
 - `outerMarkerLevel`, `outerFillerLevel`, `secondsLevel`, `minutesLevel`, `hoursLevel`, `innerHourLevel`, `centerLevel`
+- `minuteGlow` (0-50, v2.36.0): the LED on each side of the minute hand. 0 = off; 1 = the faintest step that holds the hand's color mix at the current room level; 50 = half the hand as the eye sees it; linear between (v2.36.1). Fewer steps exist in a dim room, so neighboring values can match, and a very dark hand color can have no step at all in the darkest room, so it shows no glow there. Stored in NVS (namespace `clock`, key `mglow`), not in the EEPROM settings blob. Accepted by `POST /settings` (saved) and `POST /settings/preview` (RAM only, for the preview TTL); reported by `GET /settings`.
 
 **Auto-Brightness**:
 - `autoBrightnessMode` (int, 0-2: 0=manual, 1=auto, 2=scheduled)

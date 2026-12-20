@@ -1,10 +1,13 @@
+; Copy this file to platformio.local.ini and put your own network name and
+; password in place of clock-ssid / clock-password. Left as they are, the
+; firmware treats them as "no network set" and offers WiFi setup instead.
 [wifi_secrets]
 wifi_flags_8inch =
-  -D WIFI_SSID=\"your-ssid-here\"
-  -D WIFI_PASSWORD=\"your-password-here\"
+  -D WIFI_SSID=\"clock-ssid\"
+  -D WIFI_PASSWORD=\"clock-password\"
 wifi_flags_15inch =
-  -D WIFI_SSID=\"your-ssid-here\"
-  -D WIFI_PASSWORD=\"your-password-here\"
+  -D WIFI_SSID=\"clock-ssid\"
+  -D WIFI_PASSWORD=\"clock-password\"
 
 ; Optional override: pin the USB port used for a wired flash. PlatformIO
 ; auto-detects the board when this is absent, which is usually what you want.
@@ -15,7 +18,7 @@ wifi_flags_15inch =
 ; upload_port = COM6
 
 ; Optional override: LED chain geometry, if your build differs from the standard
-; 97-LED 8" chain (60 + 24 + 12 rings, plus one centre pixel). Most people never
+; 97-LED 8" chain (60 + 24 + 12 rings, plus one center pixel). Most people never
 ; need this. Example - a chain with one extra unused LED at the front, which
 ; shifts everything along by one:
 ; [led_chain]

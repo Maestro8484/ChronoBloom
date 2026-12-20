@@ -78,7 +78,8 @@
   <p class="note">If the browser never offered WiFi setup and the rings never turn blue either, the flash did not take. Re-seat the cable and run it again.</p>
 
   <h2>Updating later</h2>
-  <p>Come back to this page and flash again, or upload the plain <code>firmware.bin</code> from a <a href="https://github.com/Maestro8484/ChronoBloom/releases">release</a> to <code>http://esp32c3-v3-8inch.local/update</code> over your own network. Your settings survive both.</p>
+  <p>The easy way keeps your settings: download the plain <code>chronobloom-8inch-vX.Y.Z.bin</code> from the latest <a href="https://github.com/Maestro8484/ChronoBloom/releases">release</a> (never the one ending in <code>-merged</code>) and upload it at <code>http://esp32c3-v3-8inch.local/update</code> over your own network.</p>
+  <p>Flashing again from this page also works, but it starts the clock over: WiFi, time zone and every setting are wiped. Save a <strong>Full backup</strong> first (web UI, Backup &amp; themes), set WiFi up again after the flash (the backup does not hold it), then load the backup.</p>
 
   <h2>If it does not work</h2>
   <table>

@@ -12,3 +12,17 @@ Lineage:
   Maestro8484 -- Arduino Nano and ESP8266 editions, multi-scale frame remixes
     (8"/10"/15"), then a ground-up ESP32-C3 rewrite: WiFi, NTP, OTA, web UI,
     auto-brightness, Focus Reminders (2022-2026)
+
+Third-party libraries compiled into the firmware and the release binaries
+(fetched by PlatformIO from platformio.ini; none are copied into this repo):
+  Adafruit NeoPixel (Adafruit Industries) -- LGPL-3.0
+  Adafruit VEML7700 Library (Adafruit Industries) -- BSD license
+  Adafruit BusIO (Adafruit Industries, pulled in by VEML7700) -- MIT
+  WiFiManager (tzapu) -- MIT
+  Improv SDK (improv-wifi) -- Apache-2.0
+  Arduino core for ESP32 (Espressif Systems; the 2.0.9 build packaged by
+    Tasmota's PlatformIO platform) -- LGPL-2.1
+  ESP-IDF (Espressif Systems, underneath the Arduino core) -- Apache-2.0
+Each library's full license text ships with that library. To rebuild the
+firmware with a modified copy of any of them, build from this source with
+PlatformIO as described in the README.

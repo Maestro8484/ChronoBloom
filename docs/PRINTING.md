@@ -132,7 +132,7 @@ So the ring takes the thread from both directions and holds the sandwich togethe
 | Pass-through | **2.9 mm** | front diffuser, reflector, spacer, back cover | Clearance. The bolt slides through without biting |
 | Threaded | **2.6 mm** | the ring only | The M2.5 fine thread cuts its own thread here |
 
-The 2.6 mm figure is the modelled hole. Calipered on an actual printed part the crest measures
+The 2.6 mm figure is the modeled hole. Calipered on an actual printed part the crest measures
 about **2.35 mm**, which is what gives the fine thread something to bite into. If your printer
 runs tight and the bolt will not start, open the ring holes with a 2.6 mm bit rather than
 forcing it. Do not drill the 2.9 mm pass-through holes any wider or the bolt heads lose their

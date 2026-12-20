@@ -2,6 +2,268 @@
 
 > Formerly neopixelClock-esp32c3-v3
 
+> This is the working log of the build, kept as written. Some entries name scripts, tools and notes that live only in the maintainer's copy and are not in this repository.
+
+## [2.36.2] - 2026-12-19 (Web UI text: the nudge copy stops promising a button acknowledgment)
+
+### Fixed
+- **The web UI still told people a clock button acknowledges a nudge.** That was removed in 2.33.0, but three strings kept saying it: the Quick controls note under Focus nudges, the message shown after saving there, and the paragraph above Focus reminders in Motion & nudges (which also still said an unseen nudge "asks twice"). All three now describe the nudge as it works: every nudge is the same ask, and there is nothing to dismiss. Found by the pre-publish stranger-use read of the public copy.
+- **Glow tooltip:** American spelling ("color", "neighboring"), and it now says a very dark hand color may show no glow at all, which the firmware does when no step can hold the color.
+- **Brightness label:** curly quotes around "Animation brightness" replaced with straight ones, and the "Save as theme..." button uses three periods instead of an ellipsis character.
+
+- **The /update page refused every release .bin.** Its upload check capped files at 800,000 bytes, and the plain release image has been over that since at least 2.35.0 (2.36.2 is 817,008 bytes), so "upload the plain .bin to /update" could not work from the page. The cap is now the firmware slot size, 1,310,720 bytes. Uploads by script (curl to `/update`) never went through the page check and were not affected.
+- **/update page:** says to use the plain release .bin (8 inch only; a 15 inch clock updates from its own build), and refuses a file whose name contains `-merged` (the full-flash image for the browser flasher, which does not belong in a firmware slot).
+
+### Changed
+- `platformio.ini`: `platform` pinned to the Tasmota 2023.06.02 platform URL that the release binaries are built with. A fresh PlatformIO install resolved plain `espressif32` to a newer Arduino core and failed to compile. Same platform and same binary size as before on a machine that already had it.
+
+### Files changed
+- `src/web_html.h`, `platformio.ini` (2.36.1 to 2.36.2), `docs/CHANGELOG.md`
+
+### Not verified
+Text-only change to the web UI; both envs build. Not flashed to a clock.
+
+## [2.36.1] - 2026-12-12 (Minute glow: real steps from very faint, in the hand's exact color)
+
+### Fixed
+- **Glow 1 to 36 looked the same and 1 was already too bright.** Operator, on the wall with 2.36.0: 0 is off, 1 is fully on and too bright, 1 to 30 look the same. Cause, read from the 15" (`effective_brightness` 97) and rerun in the firmware's own integer math: the night guard lifted every faint setting until each hue channel held 6 codes after the room dimmer. For the minute hand #FF00D0 that lift lands at (10,0,6) for slider 1 to 36 at room 97, 1 to 48 at room 49, 1 to 23 in full light. The shoulders were also drawn before the room dimmer, so they took two truncations (`scale()`, then `scaleStripBufferVideo()`), which spoiled the color mix at low levels; orange hands got pure red shoulders and the mint color got none at night.
+- **Fix, the ladder (design by an independent Fable review, approved by the operator 2026-12-12: "Yes, build it").** A hue is a channel mix, not a code count; every hue failure this repo recorded (gold (4,3,0) read green, orange (2,1,0), the August notch pixels) was a channel whose share drifted or died. The shoulders are now stamped after the room dimmer, in final LED codes. For each dominant code from 1 up to half the hand as the eye sees it, the other channels are rounded once from the hand's own mix, and a step is kept only if every channel is within 1/16 of the dominant of its true share (the error 8 dominant codes guarantees, R5's "about 8" restated as a ratio). Slider 1 = the faintest kept step at the current room level, 50 = half the hand (unchanged cap), linear between, snapped down to a kept step.
+- Simulated, #FF00D0 at level 255, slider 1 / 20 / 50: room 255 3,0,2 / 24,0,15 / 56,0,36; room 97 3,0,2 / 10,0,6 / 21,0,13; room 49 3,0,2 / 6,0,4 / 11,0,7. Distinct steps across the slider: 48, 17 and 7 (2.36.0: 28, 15 and 2). Sweep of 4,096 colors x 4 room levels x 3 slider points: no step off its hue share or over the cap; about 10% come out with no shoulders, mostly dark colors in the darkest room. A line-by-line port of the firmware function matched the reference simulation on 1,638,400 cases with 0 differences.
+- **R5 ruling.** The faintest steps (magenta 3,0,2, orange 5,1,0, mint 1,6,3) sit inside R5's 1-to-5 code band. Applying R5 to the letter would make magenta's faintest step 9,0,6, the level already judged too bright. The operator ruled to allow them. Not yet seen on the wall; if a bottom step drifts it is expected to lean toward the dominant channel, and the remedy is one notch up on the slider. One constant, `MINUTE_GLOW_MIN_CODE` (now 1), holds the lowest code a lit channel may carry.
+- Not drawn during the hourly chime, whose sweep dot would otherwise vanish under a shoulder. A shoulder the second hand is on is skipped, so the dot stays visible.
+- The same slider number is brighter by day than in 2.36.0 (35 in full light is about 40,0,26, was 25,0,15). The saved value is kept; the default (35) is unchanged.
+
+### Changed
+- `ClockRenderer::minuteGlowAmount()` replaced by `minuteGlowShoulder()` and `minuteGlowRung()`; new `stampMinuteGlow()`, called in `render()` after `scaleStripBufferVideo(br)` and before `applyMasterFade()`; `renderMinutes()` draws the hand only. Web UI: the Glow tooltip explains the new scale; the page preview shows the slider's share of the range (it cannot know the room level).
+
+### Files changed
+- `src/main.cpp`, `src/web_html.h`, `platformio.ini` (2.36.0 to 2.36.1), `docs/API.md`, `docs/symmap.json`, `docs/FUNCTION_INVENTORY.md`, `docs/CHANGELOG.md`, `docs/SESSIONS.md`
+
+## [2.36.0] - 2026-12-12 (Minute glow: the minute hand reads as a small bloom)
+
+### Added
+- **Minute glow setting.** The LED on each side of the minute hand lights in the hand's own color, dimmer, so the hand stands out from the twelve hour marks. Operator's design, 2026-12-12: "one LED ahead and one LED behind ... in a dimmer intensity but still adhering to the protocols around brightness as it impacts LED hue/color". Web UI: a "Glow" slider indented under "Minute hand" in Colors & rings, 0-50, default 35, live in the page preview and on the clock preview. 0 is the old one-LED hand.
+- The slider is in **perceived** brightness and is converted to an LED level through `ledGamma()`, the display's own correction table. The August trial set its shoulders at 25% of the raw LED level, which the eye sees as about half the hand; that is the "flanking leds are too bright" verdict of 2026-08-05.
+- **Night guard (R5 trust zone).** Every color channel that carries the hand's hue (at least a quarter of its dominant) must land at 6 or more after the room dim, checked through the same two truncations the pixel really takes. As the room darkens the shoulders rise just enough, never past half the hand as the eye sees it (raw level 56); if even that cannot keep the hue, the shoulders stay off and the hand is one LED. Simulated on the 15"'s live colors (minute #FF00D0): at slider 35 the shoulders are 25,0,15 in full light, 10,0,6 at today's room level 97, and 10,0,6 at the unit's darkest auto level 49, magenta throughout. Hands with a weak second channel (Bird of Paradise orange) keep their dominant channel only in dim rooms, the R5 "pure dominant" state.
+- The second hand stays visible when it passes a shoulder. A marker under a shoulder is covered (ruling Q11, the hand wins). The hour hands are untouched.
+- Stored in NVS (namespace `clock`, key `mglow`) because the EEPROM settings blob is full; written only when the value changes; cleared by factory reset with the timezone. `GET /settings` reports `minuteGlow`; `POST /settings` saves it; `POST /settings/preview` shows it for the preview only.
+
+### Removed
+- Hand trial bit 2 (the August glow shoulders on the minute and middle-hour hands): `haloRingPixel()`, `haloAround()`, `domChannel()`. The bit is still accepted and does nothing. `scripts/hand_trial.py` now walks baseline, warm white, warm white plus face cap, face cap only. Bits 1 and 4 still await a ruling.
+
+### Changed
+- `ClockRenderer::renderMinutes()` takes the room brightness; new `ClockRenderer::minuteGlowAmount()`; `setup()` loads the value; `settingsJson()`, `POST /settings` and `POST /settings/preview` carry it.
+
+### Files changed
+- `src/main.cpp`, `src/web_html.h`, `platformio.ini` (2.35.8 to 2.36.0), `scripts/hand_trial.py`, `docs/API.md`, `docs/symmap.json`, `docs/FUNCTION_INVENTORY.md`, `docs/CHANGELOG.md`, `docs/SESSIONS.md`
+
+## [2.35.8] - 2026-12-12 (A status cue no longer comes back to life after 24.86 days of uptime)
+
+### Fixed
+- **The inner-ring chase that ran without stopping was a millis() wrap, not a client re-arming it.** `ClockRenderer::statusActive()` tested a stored absolute deadline with `static_cast<int32_t>(statusUntilMs_ - now) > 0`, and `statusMode_` was never set back to `STATUS_NONE` when a cue ended. That signed difference is only right while the deadline is less than 2^31 ms (24.86 days) old. The boot-time `time_sync` cue was the last one armed, about 270 s after boot; 24.86 days later the difference flipped positive and the cue read as active again with about 24.8 days left, painting the one-dot chase round the inner-12 ring. The cooldown added in 2.35.7 made it worse: `statusQuietUntilMs_` had the same flaw, so every new cue (settings save, sync, OTA) was refused, which is why nothing from the web UI could clear it. Measured live on the 15" on 2026-12-12: uptime 2,151,322 s, `status_mode` `time_sync`, `status_ms_left` 2,143,915,127, counting down in real time; the old arithmetic run on the back-solved arm time gives 2,143,916,627, within the 1500 ms cue length. The 2026-11-17 occurrence was at 27.19 days of uptime, inside the same 24.86-to-49.7-day window, so it is consistent with this cause; the 2.35.7 diagnosis of a client that kept writing never found such a client.
+- Fix, the standard Arduino elapsed-time idiom: a cue is stored as its start and its length and tested as `now - start < length`, the cooldown as a start time plus a flag, and `render()` sets `statusMode_` back to `STATUS_NONE` as soon as a cue has run out, so no old timestamp is left to compare. Functions changed: `ClockRenderer::setStatus()`, `statusMsLeft()`, `statusActive()`, `render()`. The behavior of the 2.35.7 run cap is unchanged. `/diag` `status_mode` now reads `none` when no cue is up.
+- Only the status cue had this flaw. The other stored deadlines were checked: the reel crash guard is refreshed while a reel is active and only tested then, and the Improv window lives inside boot.
+
+### Files changed
+- `src/main.cpp`, `platformio.ini` (2.35.7 to 2.35.8), `docs/symmap.json`, `docs/FUNCTION_INVENTORY.md`, `docs/CHANGELOG.md`, `docs/SESSIONS.md`, `docs/BENCH_TEST.md`
+
+## [2.35.7] - 2026-11-17 (The hour hand outranks the blip, and a chime that cannot play waits instead of vanishing)
+
+### Fixed
+- **A stuck status cue read as the hour hand spinning round the inner ring.** `renderStatus()` paints one bright pixel plus one dim trailing pixel chasing the inner-12 ring, one step every 90 ms, which is a lap every 1.08 s, and it painted straight over the hour-hand pixel. It is meant to last 700-1500 ms, but every path that arms one is an HTTP write (settings save, preview on clock, set or sync time, OTA), so a single client that keeps writing kept it on screen with no gap. Two changes: `setStatus()` now caps one continuous run of the same cue at 6 s and then holds that cue off for 4 s, so a stuck client reads as an obvious stutter instead of owning the face; and `render()` re-draws the hour hand over the cue, so the clock still tells the time while a cue is up. Reported on the wall-mounted 15" on 2026-11-17.
+- **A chime overlapped at the minute boundary was lost, not delayed.** The scheduler fired on one test, minute changed AND `second == 0` AND nothing animating, and it latched `lastMinute` only when all three held. Anything on screen as the minute turned (a focus nudge runs 2.3 s at an arbitrary second) made the clock forget the minute had changed, and that quarter, half-hour or hour animation never played. The minute change is now latched on its own, what is owed is remembered, and it plays as soon as the display is free; a chime that cannot play within 20 s is dropped with a serial line rather than landing late enough to read as the wrong hour. A minute change more than 5 s into the minute is treated as a time jump (NTP correction, hand-set, first reading after boot) and owes no chime, and the same minute cannot chime twice inside two minutes.
+- **A focus nudge could cut a running chime in half.** `FocusReminderScheduler::checkAndFire()` never checked whether anything was animating. It now returns without touching `lastFireMs_` while the display is busy, which defers the nudge instead of dropping it, and reminders are checked after the scheduled chimes so the clock's own hour wins a tie.
+
+### Added
+- **`/diag` now reports what armed the display and who wrote to the clock.** New fields: `status_mode`, `status_ms_left`, `status_arm_count`, `write_count`, `last_write_route`, `last_write_ip`, `last_write_sec_ago`. A runaway chase now names its own cause instead of being narrowed down by elimination. Every POST handler that can arm a status cue records its route and the client IP. The `/diag` buffer grew from 1800 to 2048 bytes to fit them.
+
+### Measured
+- 2026-11-17, 15", firmware 2.35.6, up 27.2 days: the scheduled chimes are punctual. The 12:30 half-hour animation (H3 Breathe) ran 12:30:00 to 12:30:05, its exact coded 5000 ms, and the 12:45 quarter (Q3 Bloom Ripple) fired at 12:45:00. An extra chime-shaped animation appeared at about 12:35 with `last_anim_source` = `reminder`: the focus nudge, interval 25 min, animation set to "use the quarter animation". That is the irregularity the operator saw, and it is configuration, not a fault.
+- `button_event_count` was 0 across the whole 27 days of uptime, which rules phantom button presses out as the thing arming the status cue. Demo mode, reel mode and a running animation were all idle while the cue was reported, and no process on the PC was writing to the clock.
+- 2026-11-17, after the OTA, both fixes exercised on the 15" with the operator watching the ring. **The cap**: `POST /syncNtp` twice a second for 45 s gave four cue runs of about 7.5 s separated by about 4 s off, under an unbroken stream of writes; the visible run is the 6 s cap plus the 1500 ms the last-armed cue still had to run down. The operator confirmed the magenta hour pip at one o'clock stayed lit through every chase. **The deferral**: Galaxy Spin (ANIM_HR2, 9000 ms) was fired at device 13:14:57 so it straddled the minute boundary; it ran 13:14:56 to 13:15:05 and the :15 quarter chime fired with no gap at 13:15:05, about 7 s late and inside the 20 s defer limit. On 2.35.6 that chime was dropped outright. Full rows in `docs/BENCH_TEST.md`.
+- The center LED pulsing along with a status cue was reported during the test and is **not** a fault: `renderStatus()` pulses the center in the cue's color whenever `centerShowsStatus()` is true, which it is for `centerSource` 0 and 2. This clock is on `centerSource` 0.
+
+## [2.35.6] - 2026-08-08 (Chimes stop stepping: the outer band reads the filler, and the dim gets a floor)
+
+### Fixed
+- **Radial chime animations (Bloom Ripple, Breathe) went jerky and halting.** Two causes,
+  measured live on the 15" (2026-08-07, operator watching the wall):
+  - **The outer ring rendered chimes at 18/255.** Palette 7 (Clock colors) weights each
+    ring by its configured level relative to the brightest, and it keyed the outer band
+    off the *marker* level alone. On a face tuned as dim marker accents (28) over a bright
+    filler bed (248), that sent the whole outer ring's chime brightness to 18, which is few
+    enough PWM codes that every fade visibly stepped, brightest room or not. The operator
+    called the symptom exactly: worst "on the last portion of the animation on the
+    outermost ring", which is the band both radial animations reach last. `bandColor()`
+    and `bloomColor()` now key the outer band off max(marker, filler).
+  - **v2.34.1 multiplied chimes by the room dim with no floor.** At a night-time effective
+    brightness of 95 that put envelope and trail gradients into single-digit PWM codes.
+    Animation frames now span-map the room dim into 128..255 (same `autoSpanMap` the face
+    uses): chimes still read dimmer at night, but their gradients keep enough codes to
+    move smoothly. Dark-room sleep (brightness 0) still renders black.
+- Ruled out with instruments before touching code: frame pacing (loop latency measured at
+  a steady ~25 ms during live chimes, p99 45 ms, zero stalls), the current limiter (never
+  fired; Breathe peaked at 103 mA of the 1800 allowed), and every non-renderer loop change
+  since v2.31.3 (diffed; nothing added that can block).
+
+## [2.35.5] - 2026-08-05 (The theme round trip stops losing petal depth)
+
+### Fixed
+- **Exporting a theme dropped petal depth, and importing one reset it to flat.** Petal depth
+  is a live control on the settings page, and `applyTheme()` has always carried it from a
+  built-in preset, but `exportTheme()` never wrote it to the file and `importTheme()` never
+  read it back. So the depth you tuned on the wall was gone the moment you saved the theme,
+  and loading that file returned the face to 0, which is a flat fill. Both functions now
+  carry `petalDepth`. Confirmed against the 19 theme exports already sitting in the
+  operator's Downloads folder: not one of them holds a `petalDepth` field.
+- Import stays tolerant of those older files: a theme .json written before this version has
+  no depth to apply, so the clock keeps whatever depth it is already running rather than
+  snapping to flat.
+
+### Added
+- **`tools/theme_import.py` plus `scripts/theme_import.bat`, the missing half of the round
+  trip.** Until now a theme tuned on the wall came back as a file that had to be copied into
+  `tools/themes/themes.json` by hand, which is where mistakes live. The importer takes the
+  newest export out of Downloads, shows every value that would change old to new, writes the
+  roster in the file's own key order, then runs `gen_themes.py` and the ship gate. Color hex
+  is normalized to lowercase so a hand-assembled file does not churn the diff with nine
+  color "changes" that are the same color.
+- **Contrast rules in `tools/theme_emit_check.py`** (R2 in the theme design doc): every time
+  indicator is now measured against the face it actually crosses, on the ring it occupies,
+  through the real pipeline including `petalPixel()`'s seam shading and level lift. Reports
+  perceived-light ratio and hue separation per pair, and names the losing pair in plain
+  language. Failures are split by which channel lost, because the two are not the same
+  problem: sharing both hue and brightness makes a hand disappear, while a wide hue gap with
+  a thin brightness ratio is a threshold call.
+- Contrast findings WARN by default and do not fail the build. Thresholds (`--ratio`,
+  `--hue`, `--hue-ratio`) and gating (`--strict`) are flags because Q9 and Q10 are still
+  unruled. Once the hand trial is ruled, the winning mechanism sets the numbers and `--strict`
+  becomes the default.
+
+### Files changed
+- `src/web_html.h` (`exportTheme`, `importTheme`)
+- `platformio.ini` (`FIRMWARE_VERSION` 2.35.4 to 2.35.5)
+- `tools/theme_emit_check.py`, `tools/theme_import.py`, `scripts/theme_import.bat`
+- `docs/CHANGELOG.md`
+
+### Not verified
+Both envs build clean. The importer was run end to end against the live 15 inch clock's own
+settings: the roster diff came back as exactly one line, the petal depth under test, with
+every other value round-tripping identically, and `src/web_html.h` restamped with it. That
+test write was reverted. NOT flashed, so no export has yet been produced by this build. The
+check: flash 2.35.5, set petal depth to something distinctive, press the down-arrow "Theme"
+button, and confirm the downloaded .json contains `petalDepth` at that value.
+
+A version note, because the numbering skipped: 2.35.2 was reserved for this change in an
+earlier draft of the changelog, but `platformio.ini` went 2.35.1 to 2.35.3 to 2.35.4 while
+this work sat uncommitted, so no unit could ever report a 2.35.2. That section has been
+removed and the change ships here instead.
+
+## [2.35.4] - 2026-08-05 (The glow is measured against the face, not a fixed fraction)
+
+### Changed
+- **The hand's glow shoulders are now scaled relative to the face they sit on.** v2.35.3
+  used a fixed 28% of the hand color, which is a blind constant: theme faces differ
+  enormously between themes and between rings, so one fraction reads as a bloom over a
+  bright face and as an unlit pixel over a dim one. Three relative bounds replace it, so it
+  cannot fail in either direction: at least **3x** the face pixel it replaces, never below
+  **1/4** of the hand (so it can never read as dead), never above **2/3** of the hand (so it
+  never competes with the hand it is supporting).
+- Measured on Bird of Paradise's 24 ring with a warm-white hand `[255,141,82]`: the crest
+  side neighbor sits on face `[7,21,31]` and now glows `[93,51,29]`; the seam side sits on
+  `[3,8,12]` and glows `[63,34,20]`. The two shoulders differ because the faces differ,
+  which is the point. Under the old constant both were `[72,39,23]` regardless.
+
+### Note on what prompted this
+The operator reported the flanking LEDs as "effectively off blank black empty". Checking
+the clocks before changing code showed the 15 inch was still running
+**2.35.1**, the true-black build, and `scripts/hand_trial.py` defaults to that address, so
+the black he was judging was the older mechanism rather than the glow. His design point
+stands on its own merits regardless, and is what this version implements.
+
+### Files changed
+- `src/main.cpp` (`domChannel`, `haloRingPixel`)
+- `platformio.ini` (`FIRMWARE_VERSION` 2.35.3 to 2.35.4)
+- `docs/CHANGELOG.md`, `docs/symmap.json`, `docs/FUNCTION_INVENTORY.md`
+
+### Not verified
+Both envs build clean; NOT flashed. The check: flash **both** clocks so they stop
+disagreeing, run `scripts\hand_trial.bat`, and confirm the LEDs beside each hand read as a
+dim halo of the hand's own color on every theme, bright faces and dim faces alike.
+
+## [2.35.3] - 2026-08-05 (The hand's neighbors glow instead of going dark)
+
+### Changed
+- **The hand-contrast trial's notch became a bloom.** Operator on the wall: "the dark
+  notches look like broken LEDs", and his own proposal was to make the flanking LEDs a
+  markedly dimmer version of the warm white hand instead. He is right on both counts, and
+  the second point also settles the physics that broke the two earlier attempts. The two
+  LEDs flanking the minute hand (60 ring) and the middle hour hand (24 ring) now render
+  **the hand's own color at 28%**, so a hand reads as a small bloom: bright core, dimmer
+  shoulders.
+- Why this ends the argument the two rejected versions were having: v2.35.0 dimmed the
+  FACE color to 15% and changed hue instead of dimming (the two neighbors start at
+  different petal shades, `[7,21,31]` and `[3,8,12]`, and 15% truncates those into
+  `[1,3,4]` and `[0,1,1]`, inside the band R5 calls hue-untrustworthy). v2.35.1 wrote true
+  black, which is honest but reads as a fault. Carrying the HAND's color outward cannot
+  drift hue (a dimmer warm white is still warm white) and cannot read as broken (it is lit,
+  and visibly related to the hand). The 28% level keeps the shoulders above R5's trust
+  floor at the dimmest measured room brightness: hand `[255,141,82]`, shoulder `[71,39,23]`,
+  still `[8,4,2]` after the night dim.
+- `scripts/hand_trial.py` step names follow (notch becomes glow).
+
+### Files changed
+- `src/main.cpp` (`HAND_GLOW_LEVEL`, `haloRingPixel`, `haloAround`, `renderMinutes`, `renderHours`)
+- `platformio.ini` (`FIRMWARE_VERSION` 2.35.1 to 2.35.3; 2.35.2 belongs to the parallel
+  session's petal-depth fix, in flight in the same tree)
+- `scripts/hand_trial.py`, `docs/CHANGELOG.md`, `docs/symmap.json`, `docs/FUNCTION_INVENTORY.md`
+
+### Not verified
+Both envs build clean; NOT flashed. Nobody has seen the glow. The check: flash 2.35.3, run
+`scripts\hand_trial.bat`, and confirm the LEDs beside each hand read as a dim warm halo
+rather than a dead pixel or a color shift.
+
+## [2.35.1] - 2026-08-04 (Both trial mechanisms fixed after the wall caught them)
+
+The operator ran the v2.35.0 trial and reported two faults. Both were real, both were the
+same disease this project already fixed twice on the clock face, and both were reintroduced
+by the trial code itself.
+
+### Fixed
+- **The shadow notch changed hue instead of dimming.** Reported: in Bird of Paradise the
+  hour hand's two neighbors went dark blue one way and dim green the other. Measured cause:
+  those two LEDs sit at different petal shades, so they start at `[7,21,31]` and `[3,8,12]`,
+  and `scale()`-ing them to 15% truncates to `[1,3,4]` and `[0,1,1]`. That is inside the
+  1-to-5 band this project's own R5 law calls hue-untrustworthy, where the green die's
+  roughly 2x efficacy picks the color. **Dimming pixels INTO the lying zone was the design
+  error.** The notch now writes true black: no light, no hue to get wrong, and a deeper
+  notch besides.
+- **Whitened hands skewed purple.** Reported on the magenta chronobloom hands. Measured
+  cause: v2.35.0 blended the raw color toward white BEFORE gamma correction, and gamma
+  then crushed the added green back down - the magenta hand emitted `[221,68,186]`, red and
+  blue high with green low, which is purple by definition. Two changes: the blend now runs
+  AFTER gamma, in emitted-light space where "add white light" means what it says, and it
+  targets the warm cream `#FFF0C8` that this hardware already renders correctly (it is the
+  second-hand color in every theme) instead of pure white. The same hand now emits
+  `[222,122,135]`: green nearly doubled, blue down 51 codes.
+
+### Changed
+- `scripts/hand_trial.py` now walks baseline, warm-white hands only, warm-white plus notch,
+  notch only - the comparison the operator's feedback actually calls for. Still
+  Enter-paced, still RAM-only, still auto-reverting.
+
+### Files changed
+- `src/main.cpp` (`blendToward` replacing `handWhiten1`, `haloRingPixel`, `handColor`)
+- `platformio.ini` (`FIRMWARE_VERSION` 2.35.0 to 2.35.1)
+- `scripts/hand_trial.py`
+- `docs/CHANGELOG.md`, `docs/symmap.json`, `docs/FUNCTION_INVENTORY.md`
+
+### Not verified
+Both envs build clean; NOT flashed, and the two fixes are arithmetic that has not yet been
+seen on a wall. The check: flash 2.35.1, run `scripts\hand_trial.bat`, confirm the hands
+read warm rather than purple and the LEDs beside each hand go dark rather than blue or
+green.
+
 ## [2.35.0] - 2026-08-04 (Hand-contrast trial: three candidate mechanisms behind a wall switch)
 
 ### Added
@@ -147,8 +409,8 @@ confirm the minute hand renders `#FF1E00` at the hour hand's strength; then run
 - `docs/CHANGELOG.md`, `docs/symmap.json`, `docs/FUNCTION_INVENTORY.md`
 
 ### Not verified
-Built clean, NOT flashed. The check: on the flashed unit (the 15" at .189 — note the 8"
-at .110 still runs 2.32.0), Ember Dahlia, petal depth 51-plus, night brightness: seams
+Built clean, NOT flashed. The check: on the flashed unit (the 15" — note the 8"
+still runs 2.32.0), Ember Dahlia, petal depth 51-plus, night brightness: seams
 should read deep ember, never green.
 
 ## [2.33.1] - 2026-08-03 (Deep-dim hue fix: orange petals no longer turn green at low brightness)

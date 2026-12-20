@@ -73,13 +73,13 @@ Animations exist to **acknowledge the passage of time** and **provide visual fee
 
 ### Time-Interval Animations
 
-**Quarter-Hour** (:15, :30, :45) -- **Subtle acknowledgment** (2-3 sec)
-- Frequency: 4x per hour
+**Quarter-Hour** (:15, :45) -- **Subtle chime** (2-3 sec)
+- Frequency: 2x per hour
 - Intensity: Low
 - Purpose: Mark 15-minute intervals without disruption
 
-**Half-Hour** (:00, :30) -- **Medium celebration** (4-6 sec)
-- Frequency: 2x per hour
+**Half-Hour** (:30) -- **Medium celebration** (4-6 sec)
+- Frequency: 1x per hour
 - Intensity: Medium
 - Purpose: Significant time marker, brief visual interest
 
@@ -89,6 +89,8 @@ Animations exist to **acknowledge the passage of time** and **provide visual fee
 - Purpose: Hourly celebration, showcase LED capabilities
 
 ### Status Animations
+
+Since v2.35.7 the hour hand is drawn on top of any status cue, so the clock still tells the time while one is up, and a cue that keeps getting re-triggered is cut after 6 s and held off for 4 s. A single cue runs its full length (up to 20 s while WiFi connects, 60 s during an update).
 
 **Wi-Fi Connecting** (up to 20 sec)
 - Blue spinning dot on inner ring
@@ -171,7 +173,7 @@ Petals unfurl from the heart outward. The center stamen lights first, then the i
 ### 2. Three Comets
 **Mode**: `halfHourAnimation = 2` (`animH2`, ~5s)
 
-One comet per ring (outer, middle, inner), all travelling the same direction, each with a fading trail in its ring's band color -- a coordinated three-ring relay rather than three unrelated chasers.
+One comet per ring (outer, middle, inner), all traveling the same direction, each with a fading trail in its ring's band color -- a coordinated three-ring relay rather than three unrelated chasers.
 
 ### 3. Breathe
 **Mode**: `halfHourAnimation = 3` (`animH3`, ~5s)
@@ -283,25 +285,7 @@ on video. Try any candidate ramp on a live clock without flashing:
 ## Implementation Reference
 
 ### Trigger Logic (loop)
-```cpp
-const ClockTime time = timeModel.get();
-static uint8_t lastMinute = 255;
-
-if (settingsStore.get().intervalAnimationsEnabled && time.minute != lastMinute && time.second == 0) {
-  lastMinute = time.minute;
-  
-  if (time.minute == 0) {
-    // Top of hour
-    renderer.triggerHourAnimation(millis());
-  } else if (time.minute == 30) {
-    // Half-hour
-    renderer.triggerHalfHourAnimation(millis());
-  } else if (time.minute % 15 == 0) {
-    // Quarter-hour
-    renderer.triggerQuarterAnimation(millis());
-  }
-}
-```
+The loop latches each minute change on its own and remembers which chime it owes (hour at :00, half-hour at :30, quarter at :15 and :45). The chime plays as soon as nothing else is on screen; one that cannot play within 20 s is dropped with a serial line rather than landing late enough to read as the wrong hour (v2.35.7). A minute change more than 5 s into the minute is treated as a time jump (NTP correction, hand-set, first reading after boot) and owes no chime, and the same minute cannot chime twice inside two minutes.
 
 ### Animation Method Signature
 ```cpp
@@ -359,8 +343,8 @@ void renderMyAnimation(uint32_t now) {
 
 | Trigger          | Frequency | Duration | Intensity | User Configurable |
 |------------------|-----------|----------|-----------|-------------------|
-| Quarter-hour     | 4x/hour   | 2-3 sec  | Low       | ✅ 3 variants + off |
-| Half-hour        | 2x/hour   | 4-6 sec  | Medium    | ✅ 3 variants + off |
+| Quarter-hour     | 2x/hour   | 2-3 sec  | Low       | ✅ 3 variants + off |
+| Half-hour        | 1x/hour   | 4-6 sec  | Medium    | ✅ 3 variants + off |
 | Top of hour      | 1x/hour   | 8-12 sec | High      | ✅ 5 variants + off |
 | Wi-Fi connecting | Boot only | <20 sec  | Low       | ❌ Always on       |
 | Wi-Fi success    | Boot only | 1.5 sec  | Low       | ✅ statusAnimations|

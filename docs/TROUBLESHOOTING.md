@@ -48,6 +48,45 @@ elsewhere in the loop.
 
 ---
 
+## Display Behaving Oddly
+
+### The inner 12-LED ring has a dot lapping it, and the hour hand looks like it is spinning
+
+**Symptoms**:
+- One bright pixel plus a faint pixel behind it circling the inner ring about once a second, continuously
+- The hour hand appears to be the thing moving
+- Minute and second hands on the outer ring look normal
+
+**First, check the version and uptime.** On firmware older than v2.35.8, a clock that has been running for about 25 days or more can get stuck showing this chase on its own: a timer bug, fixed in v2.35.8. Update the firmware, or unplug the clock for a few seconds to clear it until you do.
+
+**What it actually is**: a status cue, not the hour hand. `renderStatus()` paints that dot on the inner-12 ring and steps it one pixel every 90 ms, a lap every 1.08 s, and before v2.35.7 it painted over the hour-hand pixel. A cue from a web-page action (saving settings, syncing time) lasts 700-1500 ms. Boot WiFi, the clock buttons and a firmware update show cues too, up to 20 s while WiFi connects and up to 60 s during an update. On v2.35.8 or later, a chase that will not stop is almost always something that keeps writing to the clock.
+
+**Diagnostic steps** (v2.35.8 or later, address the unit by IP):
+1. `curl http://<clock-ip>/diag`
+2. `status_mode` names the cue on screen. `settings_saved` or `time_sync` means a client is writing; `wifi_connecting` or `time_unset` means the clock is unhappy about the network or the time.
+3. `last_write_ip` names the client and `last_write_route` the route. Read `/diag` twice a few seconds apart: a climbing `write_count` is a browser tab or a script, a flat one points inside the firmware.
+4. `status_arm_count` climbing with a flat `write_count` is the case that needs the serial monitor.
+
+**Common fixes**:
+- Close any browser tab sitting on the clock's web UI, on the desktop and on phones.
+- Stop any script or home-automation job that posts settings or time to the clock.
+- On v2.35.7 and later a cue that keeps getting re-triggered is cut after 6 s and held off for 4 s, and the hour hand is drawn over it, so the clock stays readable even while the cause is still there. That is a guard, not a cure: still read `last_write_ip`.
+
+### Chime animations arrive at times that are not :00, :15, :30 or :45
+
+**What it actually is**: almost always the focus nudge, not the chime scheduler. Its interval counts from device uptime, not from wall-clock marks, so with the animation set to "use the quarter/half-hour/hour animation" the nudge is visually a chime arriving at an arbitrary minute.
+
+**Diagnostic steps**:
+1. `curl http://<clock-ip>/diag` right after one, and read `last_anim_source`. `reminder` is the nudge; `quarter`, `halfhour` and `hour` are real chimes.
+2. `curl http://<clock-ip>/settings` and read `focusReminder_enabled`, `focusReminder_intervalMinutes` and `focusReminder_animation`.
+
+**Common fixes**:
+- In the web UI, under Motion & nudges, set the reminder animation to one of the six dedicated nudges (Gentle pulse, Orbiting orb, Ripple in, Heartbeat, Slow bloom, Firefly) so a nudge stops impersonating a chime, or give it a different reminder palette.
+- Turn focus nudges off if you did not mean to have them on.
+- Before v2.35.7 a nudge straddling the minute boundary also silently ate that chime, so a real chime could go missing as well. Fixed: the chime is now deferred until the display is free rather than dropped.
+
+---
+
 ## WiFi Connection Problems
 
 ### Clock won't connect to WiFi
@@ -201,7 +240,7 @@ Should print `1 1` when not pressed, `0 1` or `1 0` when single button pressed.
 2. **Data connection**: Check 300 ohm resistor inline with GPIO10 -> LED DIN
 3. **Strip polarity**: Ensure VCC/GND not swapped (can damage LEDs)
 4. **Index 0**: On both variants, physical index 0 is the first active ring LED (`RING_PIXEL_OFFSET=0`). If upgrading the 15" from a pre-v2.0.2 build, rewire GPIO10 data line directly to DIN of first ring LED.
-5. **First LED misbehaving specifically** (flickers, wrong colour, or sparkle that clusters at the start of the chain while the rest is fine): that pattern points at logic levels, not a dead LED. The C3 drives data at 3.3 V and WS2812Bs want about 3.5 V off a 5 V supply, so the first LED is reading a marginal signal. Watch for the counter-intuitive version: a *better*, truer 5 V supply can break a chain that worked on a sagging one, because the threshold scales with supply voltage. Keep the run from the board to the first LED short, keep a ground alongside the data wire, and if it persists fit a 74AHCT125 buffer **at the board end** - a level shifter only helps if the weak signal reaches it before travelling any distance. `src/main.cpp` carries the full explanation above the LED geometry constants.
+5. **First LED misbehaving specifically** (flickers, wrong color, or sparkle that clusters at the start of the chain while the rest is fine): that pattern points at logic levels, not a dead LED. The C3 drives data at 3.3 V and WS2812Bs want about 3.5 V off a 5 V supply, so the first LED is reading a marginal signal. Watch for the counter-intuitive version: a *better*, truer 5 V supply can break a chain that worked on a sagging one, because the threshold scales with supply voltage. Keep the run from the board to the first LED short, keep a ground alongside the data wire, and if it persists fit a 74AHCT125 buffer **at the board end** - a level shifter only helps if the weak signal reaches it before traveling any distance. `src/main.cpp` carries the full explanation above the LED geometry constants.
 
 **Serial output check**:
 ```
@@ -728,11 +767,10 @@ OTA is the normal update path -- no USB cable required after initial flash.
 3. Select `.pio/build/esp32c3_v3_8inch/firmware.bin` and upload
 4. Device reboots automatically on success
 
-**Alternative -- PlatformIO espota** (default upload protocol):
+**Alternative -- PlatformIO espota** (not the default; `platformio.ini` uses esptool over USB):
 ```powershell
-pio run -e esp32c3_v3_8inch -t upload
+pio run -e esp32c3_v3_8inch -t upload --upload-protocol espota --upload-port <clock-ip>
 ```
-Targets IP `192.168.1.x` (hardcoded in `platformio.ini`). Update `upload_port` if device IP changes.
 
 **USB fallback** (first flash or recovery only):
 ```powershell
@@ -747,7 +785,7 @@ pio run -e esp32c3_v3_8inch -t upload --upload-protocol esptool --upload-port CO
 1. Verify device is on WiFi: `ping 192.168.1.x`
 2. Verify OTA initialized: serial monitor should show `[OTA] Ready` after boot
 3. Power-cycle device to clear any stuck OTA state
-4. If device IP changed: update `upload_port` in `platformio.ini`
+4. If device IP changed: pass the new address as `--upload-port`
 
 ### Device reboots during OTA
 

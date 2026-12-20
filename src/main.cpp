@@ -323,14 +323,31 @@ static uint8_t g_seamTrialBlack = 0;
 // read back as hand_trial in /diag:
 //   bit 1 - lift cap: petal lift stops at 128, faces never climb into the
 //           hands' 255 ceiling (the Ember minute-hand erosion, measured L=215)
-//   bit 2 - shadow halo: the LEDs flanking the minute hand (60-ring) and the
-//           middle hour hand (24-ring) dim to 15%, a dark notch the hand sits
-//           in - geometric contrast, immune to hue overlap and deep dim
+//   bit 2 - RETIRED in v2.36.0: the glow shoulders became the Minute glow
+//           setting below. The bit is still accepted and does nothing.
 //   bit 4 - whitened hands: hour/minute colors pulled 55% toward white, the
 //           cream-second-hand trick applied to the time hands
 static uint8_t g_handTrialMask = 0;
-static inline uint8_t handWhiten1(uint8_t c) {
-  return (uint8_t)(c + ((255u - c) * 140u) / 255u);
+
+// Minute glow (v2.36.0). The two LEDs either side of the minute hand light in
+// the hand's own colour, dimmer, so the hand reads as a small bloom instead of
+// one dot among the twelve hour marks. Operator's design, 2026-12-12.
+// Stored as a position 0..50: 0 = off, 1 = the faintest step that holds the
+// hand's colour mix at the current room level, 50 = half the hand as the eye
+// sees it (ledGamma(128)). v2.36.1; v2.36.0 stored a percent of the hand and
+// lifted faint values to a floor, so 1 to 36 looked the same. See
+// minuteGlowShoulder() for the ladder.
+// Lives in NVS ("clock" namespace, key "mglow") because the EEPROM settings
+// blob is full. RAM copy here; the preview copy is used only while a settings
+// preview is on screen.
+constexpr uint8_t MINUTE_GLOW_MAX = 50;  // = the render cap: half the hand, perceived
+constexpr uint8_t MINUTE_GLOW_DEFAULT = 35;
+static uint8_t g_minuteGlow = MINUTE_GLOW_DEFAULT;
+static uint8_t g_minuteGlowPreview = MINUTE_GLOW_DEFAULT;
+// Move `v` 55% of the way to `target`. Signed, because a target channel can sit
+// BELOW the current one (whitening magenta pulls blue down, not up).
+static inline uint8_t blendToward(uint8_t v, uint8_t target) {
+  return (uint8_t)((int)v + (((int)target - (int)v) * 140) / 255);
 }
 
 // Canonical palette-value sanitizer (v2.27.0). Both animationPalette and
@@ -1204,12 +1221,67 @@ class ClockRenderer {
 
   void setLuxSensor(LuxSensor *lux) { lux_ = lux; }
 
+  // WHY THIS IS NOT JUST AN ASSIGNMENT (v2.35.7).
+  //
+  // A status cue paints one bright pixel plus one dim trailing pixel chasing
+  // the inner-12 ring, one step every 90 ms - a lap every 1.08 s. It is meant
+  // to last 700-1500 ms. Anything that re-arms the same cue faster than it
+  // expires makes that chase run without stopping, straight over the hour
+  // hand, and the clock reads as an hour hand spinning. Every re-arm path is
+  // an HTTP write (settings save, preview, set/sync time, OTA), so one client
+  // that will not stop asking is enough to do it.
+  //
+  // So: one continuous run of the same cue is capped, and after the cap that
+  // cue is held off for a quiet gap. A stuck client now reads as a visible
+  // stutter instead of owning the face, and the clock keeps telling the time.
+  static constexpr uint32_t kStatusMaxRunMs = 6000;
+  static constexpr uint32_t kStatusQuietMs  = 4000;
+
   void setStatus(StatusMode mode, uint16_t durationMs) {
     if (!settings_.get().statusAnimations) return;
+    const uint32_t now = millis();
+    ++statusArmCount_;
+    const bool continuing = statusActive(now) && statusMode_ == mode;
+    if (!continuing) {
+      if (statusQuiet_) {
+        if (now - statusQuietStartMs_ < kStatusQuietMs) return;
+        statusQuiet_ = false;
+      }
+      statusRunStartMs_ = now;
+    } else if (now - statusRunStartMs_ >= kStatusMaxRunMs) {
+      statusQuietStartMs_ = now;
+      statusQuiet_ = true;
+      return;
+    }
     statusMode_ = mode;
-    statusUntilMs_ = millis() + durationMs;
+    statusArmMs_ = now;
+    statusDurMs_ = durationMs;
     lastAnimationMs_ = 0;
   }
+
+  // Status-cue instrumentation (v2.35.7). Exposed through /diag so a runaway
+  // chase names its own cause instead of being guessed at: which cue is on
+  // screen, how long it has left, and how many times anything has armed one.
+  const char* statusModeName() const {
+    switch (statusMode_) {
+      case STATUS_NONE:            return "none";
+      case STATUS_WIFI_CONNECTING: return "wifi_connecting";
+      case STATUS_WIFI_OK:         return "wifi_ok";
+      case STATUS_WIFI_FAIL:       return "wifi_fail";
+      case STATUS_BUTTON:          return "button";
+      case STATUS_TIME_SYNC:       return "time_sync";
+      case STATUS_SETTINGS_SAVED:  return "settings_saved";
+      case STATUS_OTA_UPDATE:      return "ota_update";
+      case STATUS_OTA_SUCCESS:     return "ota_success";
+      case STATUS_OTA_FAILED:      return "ota_failed";
+      case STATUS_TIME_UNSET:      return "time_unset";
+      default:                     return "?";
+    }
+  }
+  int32_t statusMsLeft(uint32_t now) const {
+    return statusActive(now) ? static_cast<int32_t>(statusDurMs_ - (now - statusArmMs_)) : 0;
+  }
+  uint32_t statusArmCount() const { return statusArmCount_; }
 
   void triggerQuarterAnimation(uint32_t now) {
     const uint8_t mode = settings_.get().quarterAnimation;
@@ -1507,6 +1579,9 @@ class ClockRenderer {
 #endif
   }
 
+  // Floor for the room-dim applied to animation frames (see renderAnimFrame).
+  static constexpr uint8_t ANIM_DIM_FLOOR = 128;
+
   void renderAnimFrame(uint32_t now) {
     const ClockSettings &settings = settings_.get();
     const uint8_t br = effectiveBrightness(lastTime_, settings, now);
@@ -1528,9 +1603,17 @@ class ClockRenderer {
 #endif
     strip_.clear();
     tickAnimation(now);
-    scaleStripBufferVideo(strip_, br);
+    // v2.35.6: lift the room dim's floor for animation frames. The v2.34.1
+    // composition scaled chimes straight down with the face; at a night-time
+    // br of 95 the envelope and trail gradients landed in single-digit PWM
+    // codes and visibly stepped (operator, 2026-08-07: radial blooms "jerky,
+    // halting"). Span-map the dim into ANIM_DIM_FLOOR..255 so a chime still
+    // reads dimmer at night but its gradients keep enough codes to move
+    // smoothly. br==0 stays 0: dark-room sleep keeps the display dark.
+    const uint8_t animGlobalBr = br ? autoSpanMap(br, ANIM_DIM_FLOOR, 255) : 0;
+    scaleStripBufferVideo(strip_, animGlobalBr);
 #if CENTER_PIXEL_ENABLED && CENTER_PIXEL_SEPARATE_OUTPUT
-    if (centerStrip_) scaleStripBufferVideo(*centerStrip_, br);
+    if (centerStrip_) scaleStripBufferVideo(*centerStrip_, animGlobalBr);
 #endif
     applyMasterFade();
     logShow(now, "anim");
@@ -1585,8 +1668,16 @@ class ClockRenderer {
     if (hourlyChimeNow) {
       renderHourlyChime(now);
     }
+    // A finished cue is retired here, so no stale timestamp is left to compare.
+    if (statusMode_ != STATUS_NONE && !statusActive(now)) statusMode_ = STATUS_NONE;
     if (statusActive(now)) {
       renderStatus(now);
+      // The hour hand outranks the blip (v2.35.7). renderStatus() paints the
+      // inner-12 ring, which erased the hour pixel for as long as the cue ran
+      // - the reason a stuck cue read as the hour hand spinning. Re-drawing
+      // the hand over it costs one call and keeps the clock readable even
+      // while a cue is on screen.
+      renderHours(time, settings);
       // Center source "bloom only": status stays on the inner ring, the
       // center keeps breathing in the theme color right through it.
       if (!centerShowsStatus() && !hourlyChimeNow) renderCenterIdle(now);
@@ -1600,6 +1691,9 @@ class ClockRenderer {
 #if CENTER_PIXEL_ENABLED && CENTER_PIXEL_SEPARATE_OUTPUT
     if (centerStrip_) scaleStripBufferVideo(*centerStrip_, br);
 #endif
+    // Minute glow in final LED codes, after the dimmer (v2.36.1). Not during
+    // the hourly chime, whose sweep dot would vanish under a shoulder.
+    if (!hourlyChimeNow) stampMinuteGlow(time, settings, br);
     applyMasterFade();
     logShow(now, "face");
     ledShowBudgeted(strip_, MAX_LED_MILLIAMPS);
@@ -1747,30 +1841,114 @@ class ClockRenderer {
     setRingPixel(RING_OUTER_60, time.second, color);
   }
 
-  // Hand trial bit 2: dim the two LEDs flanking a hand to 15% of whatever the
-  // face put there - a dark notch the hand sits in. Markers included on
-  // purpose (Q11: the hand wins; a briefly eclipsed mark says where it is).
-  void haloRingPixel(const RingConfig &ring, uint8_t logicalIndex) {
-    if (!(g_handTrialMask & 2)) return;
-    if (logicalIndex >= ring.count) return;
-    const uint16_t p = ringPhysical(ring, logicalIndex);
-    strip_.setPixelColor(p, scale(strip_.getPixelColor(p), 38));
+  // Minute glow: the LED either side of the minute hand, in the hand's own
+  // colour mix, dimmer (see the setting's note near g_handTrialMask). Lessons
+  // carried from the August trial (v2.35.0-2.35.4, retired), each caught on
+  // the wall:
+  //   - dimming the FACE colour beside the hand changed its hue (two petal
+  //     shades truncated into the 1-to-5 band, one went blue, one green)
+  //   - black beside the hand "looks like broken LEDs"
+  //   - the hand's own colour cannot read as broken
+  //   - 25% of the raw level read as half the hand: "too bright"
+  // v2.36.1, the ladder. v2.36.0 drew the shoulders BEFORE the room dimmer and
+  // lifted every faint setting until each channel held 6 codes. Two
+  // truncations (scale(), then the dimmer) spoiled the colour mix, and the
+  // lift made slider 1 to 36 identical at room level 97 (operator, on the
+  // wall: 1 to 30 look the same, 1 is too bright). A hue is a channel MIX,
+  // not a code count: every hue failure this repo recorded was a channel
+  // whose share drifted or died (gold (4,3,0) read green because its blue
+  // died). So the shoulders are stamped AFTER the dimmer, in final LED codes,
+  // from a ladder: for each dominant code d from 1 up to half the hand as the
+  // eye sees it, the other channels are rounded ONCE from the hand's own mix,
+  // and a step is kept only if every channel is within 1/16 of the dominant
+  // of its true share (the error 8 dominant codes guarantees: R5's "about 8"
+  // restated as a ratio, docs/THEME_RULES_DESIGN_2026-08-04.md). Slider 1 =
+  // the faintest kept step at this room level, 50 = the cap, linear between,
+  // snapped down to a kept step. Faint steps sit inside R5's 1-to-5 band by
+  // the operator's ruling of 2026-12-12; if one drifts on the wall, the fix
+  // is one notch up on the slider, no reflash.
+  static constexpr uint8_t MINUTE_GLOW_MIN_CODE = 1;  // lowest code a lit channel may carry
+  static bool minuteGlowRung(const uint8_t ch[3], uint8_t dom, uint8_t d, uint8_t out[3]) {
+    for (uint8_t k = 0; k < 3; ++k) {
+      const uint32_t s = (ch[k] == dom) ? d : (2u * d * ch[k] + dom) / (2u * dom);
+      const int32_t err = (int32_t)(s * dom) - (int32_t)((uint32_t)d * ch[k]);
+      if ((uint32_t)(err < 0 ? -err : err) * 16u > (uint32_t)d * dom) return false;
+      if (s > 0 && s < MINUTE_GLOW_MIN_CODE) return false;
+      out[k] = (uint8_t)s;
+    }
+    return true;
   }
-  void haloAround(const RingConfig &ring, uint8_t idx) {
-    haloRingPixel(ring, (uint8_t)((idx + 1u) % ring.count));
-    haloRingPixel(ring, (uint8_t)((idx + ring.count - 1u) % ring.count));
+  // The shoulder's FINAL LED codes for a hand drawn at handCol (before the
+  // room dimmer) and room level br; false = no shoulders (slider 0, or no
+  // step of this colour fits under the cap at this room level).
+  bool minuteGlowShoulder(uint32_t handCol, uint8_t br, uint32_t &out) const {
+    const uint8_t pct = settings_.previewActive() ? g_minuteGlowPreview : g_minuteGlow;
+    if (pct == 0 || br == 0) return false;
+    const uint8_t ch[3] = {(uint8_t)(handCol >> 16), (uint8_t)(handCol >> 8), (uint8_t)handCol};
+    const uint8_t dom = ch[0] > ch[1] ? (ch[0] > ch[2] ? ch[0] : ch[2]) : (ch[1] > ch[2] ? ch[1] : ch[2]);
+    if (dom == 0) return false;
+    // The hand's dominant code after scaleStripBufferVideo(br): it rounds,
+    // and a lit pixel never goes fully dark.
+    uint16_t hd = br >= 255 ? dom : ((uint16_t)dom * br + 127u) / 255u;
+    if (hd == 0) hd = 1;
+    const uint8_t dcap = (uint8_t)((hd * ledGamma(128) + 127u) / 255u);  // half the hand, perceived
+    uint8_t rgb[3];
+    uint8_t dmin = 0;
+    for (uint8_t d = 1; d <= dcap; ++d) {
+      if (minuteGlowRung(ch, dom, d, rgb)) { dmin = d; break; }
+    }
+    if (dmin == 0) return false;
+    const uint8_t p = pct > MINUTE_GLOW_MAX ? MINUTE_GLOW_MAX : pct;
+    const uint8_t t = (uint8_t)(dmin + ((uint16_t)(dcap - dmin) * (p - 1u) + (MINUTE_GLOW_MAX - 1u) / 2u) /
+                                           (MINUTE_GLOW_MAX - 1u));
+    for (uint8_t d = t; d >= dmin; --d) {
+      if (minuteGlowRung(ch, dom, d, rgb)) {
+        out = ((uint32_t)rgb[0] << 16) | ((uint32_t)rgb[1] << 8) | rgb[2];
+        return true;
+      }
+    }
+    return false;
   }
-  // Hand trial bit 4: hands render 55% whitened (the cream-second trick).
+  // Hand trial bit 4: hands blend 55% toward the warm white this hardware
+  // already renders correctly - the cream second hand #FFF0C8 - not toward
+  // pure white.
+  //
+  // v2.35.1: the blend now happens AFTER gamma, in emitted-light space, which
+  // is where "add white light" means what it says. v2.35.0 blended the raw
+  // colour BEFORE gamma, and gamma promptly crushed the added green back down:
+  // chronobloom's magenta hand measured [221,68,186] - red and blue high, green
+  // low, which is purple, exactly as the operator reported. Post-gamma toward
+  // cream measures [222,122,135]: green nearly doubles, blue drops 51 codes.
   uint32_t handColor(uint8_t r, uint8_t g, uint8_t b, uint8_t level) {
-    if (g_handTrialMask & 4) { r = handWhiten1(r); g = handWhiten1(g); b = handWhiten1(b); }
-    return ringColor(r, g, b, level);
+    uint32_t c = gammaColor(r, g, b);
+    if (g_handTrialMask & 4) {
+      c = ((uint32_t)blendToward((c >> 16) & 0xFF, ledGamma(0xFF)) << 16) |
+          ((uint32_t)blendToward((c >> 8)  & 0xFF, ledGamma(0xF0)) << 8)  |
+           (uint32_t)blendToward( c        & 0xFF, ledGamma(0xC8));
+    }
+    return scale(c, level);
   }
 
   void renderMinutes(const ClockTime &time, const ClockSettings &settings) {
-    haloAround(RING_OUTER_60, time.minute);
     setRingPixel(RING_OUTER_60, time.minute,
-                 handColor(settings.minutesRed, settings.minutesGreen, settings.minutesBlue,
-                           settings.minutesLevel));
+                 handColor(settings.minutesRed, settings.minutesGreen,
+                           settings.minutesBlue, settings.minutesLevel));
+  }
+
+  // Called by render() AFTER scaleStripBufferVideo(br): the shoulders are
+  // written in final LED codes (see minuteGlowShoulder). Markers under a
+  // shoulder are covered: the hand wins (ruling Q11). A shoulder the second
+  // hand is sitting on is skipped, so the dot stays visible.
+  void stampMinuteGlow(const ClockTime &time, const ClockSettings &settings, uint8_t br) {
+    uint32_t shoulder;
+    const uint32_t minuteCol = handColor(settings.minutesRed, settings.minutesGreen,
+                                         settings.minutesBlue, settings.minutesLevel);
+    if (!minuteGlowShoulder(minuteCol, br, shoulder)) return;
+    const uint8_t n = RING_OUTER_60.count;
+    const uint8_t after  = (uint8_t)((time.minute + 1u) % n);
+    const uint8_t before = (uint8_t)((time.minute + n - 1u) % n);
+    if (time.second != after)  setRingPixel(RING_OUTER_60, after, shoulder);
+    if (time.second != before) setRingPixel(RING_OUTER_60, before, shoulder);
   }
 
   void renderHours(const ClockTime &time, const ClockSettings &settings) {
@@ -1805,7 +1983,6 @@ class ClockRenderer {
       midIdx = (uint8_t)((hour12 * 2u + 3u) % RING_MIDDLE_24.count);
       setRingPixel(RING_INNER_12, inner1, innerHour);
     }
-    haloAround(RING_MIDDLE_24, midIdx);
     setRingPixel(RING_MIDDLE_24, midIdx, middleHour);
   }
 
@@ -1943,7 +2120,14 @@ class ClockRenderer {
       // hits the Peak Brightness setting exactly; the rest hold their
       // configured ratios against it.
       // levels[] follows the band order: 0=outer, 1=middle, 2=inner, 3=center.
-      const uint8_t levels[4] = {s.outerMarkerLevel, s.hoursLevel, s.secondsLevel, s.centerLevel};
+      // The outer ring's tuned brightness is whichever of marker/filler the
+      // face shows brightest: themes can run dim marker accents (28) over a
+      // bright filler bed (248), and keying this band off the marker alone
+      // rendered the whole outer ring at 18/255 during chimes -- few enough
+      // PWM codes that every fade visibly stepped (measured 2026-08-07).
+      const uint8_t outerLvl = s.outerMarkerLevel > s.outerFillerLevel
+                                   ? s.outerMarkerLevel : s.outerFillerLevel;
+      const uint8_t levels[4] = {outerLvl, s.hoursLevel, s.secondsLevel, s.centerLevel};
       uint8_t maxLevel = 1;
       for (uint8_t i = 0; i < 4; ++i) if (levels[i] > maxLevel) maxLevel = levels[i];
       const uint8_t br = (uint8_t)((uint16_t)animBr() * levels[band & 3] / maxLevel);
@@ -1984,7 +2168,12 @@ class ClockRenderer {
     const ClockSettings &s = settings_.get();
     const bool reminderCtx = reminderPaletteActive_;
     if (curPalette(reminderCtx) == 7) {
-      const uint8_t levels[4] = {s.outerMarkerLevel, s.hoursLevel,
+      // Outer band keyed off max(marker, filler) for the same reason as
+      // bandColor(): the face's tuned outer-ring brightness may live in the
+      // filler level, not the marker level.
+      const uint8_t outerLvl = s.outerMarkerLevel > s.outerFillerLevel
+                                   ? s.outerMarkerLevel : s.outerFillerLevel;
+      const uint8_t levels[4] = {outerLvl, s.hoursLevel,
                                  s.innerHourLevel, s.centerLevel};
       uint8_t maxLevel = 1;
       for (uint8_t i = 0; i < 4; ++i) if (levels[i] > maxLevel) maxLevel = levels[i];
@@ -2809,7 +2998,7 @@ class ClockRenderer {
   }
 
   bool statusActive(uint32_t now) const {
-    return statusMode_ != STATUS_NONE && static_cast<int32_t>(statusUntilMs_ - now) > 0;
+    return statusMode_ != STATUS_NONE && (now - statusArmMs_) < statusDurMs_;
   }
 
   void logShow(uint32_t now, const char *src) {
@@ -2959,7 +3148,17 @@ class ClockRenderer {
   Adafruit_NeoPixel *centerStrip_;
   LuxSensor *lux_;
   StatusMode statusMode_ = STATUS_NONE;
-  uint32_t statusUntilMs_ = 0;
+  // Cue timing is stored as start + length and tested as elapsed time
+  // (now - start < length), never as an absolute deadline (v2.35.8). A stored
+  // deadline compared with a signed difference flips sign once it is 2^31 ms
+  // (24.86 days) old, and the last cue of boot then read as active again for
+  // another 24.8 days. See statusActive().
+  uint32_t statusArmMs_ = 0;
+  uint32_t statusDurMs_ = 0;
+  uint32_t statusRunStartMs_ = 0;    // start of the current continuous run of one cue
+  uint32_t statusQuietStartMs_ = 0;  // runaway cooldown start, see setStatus
+  bool statusQuiet_ = false;
+  uint32_t statusArmCount_ = 0;      // every setStatus() call since boot, for /diag
   uint32_t lastAnimationMs_ = 0;
   ClockTime lastTime_ = {12, 0, 0};
   AnimPhase animPhase_ = ANIM_IDLE;
@@ -3111,6 +3310,32 @@ inline void clear() {
 }
 
 }  // namespace tzone
+
+// Minute glow persistence (v2.36.0). Same NVS namespace as the timezone, so a
+// factory reset's tzone::clear() wipes it too and the unit comes back on the
+// default. Written only when the value changes.
+namespace mglow {
+inline uint8_t load() {
+  Preferences p;
+  p.begin("clock", true);
+  const uint8_t v = p.getUChar("mglow", MINUTE_GLOW_DEFAULT);
+  p.end();
+  return v > MINUTE_GLOW_MAX ? MINUTE_GLOW_MAX : v;
+}
+inline void save(uint8_t v) {
+  if (v > MINUTE_GLOW_MAX) v = MINUTE_GLOW_MAX;
+  if (v == g_minuteGlow) return;
+  Preferences p;
+  p.begin("clock", false);
+  p.putUChar("mglow", v);
+  p.end();
+  g_minuteGlow = v;
+}
+inline uint8_t parse(const String &a) {
+  const long v = a.toInt();
+  return v < 0 ? 0 : (v > MINUTE_GLOW_MAX ? MINUTE_GLOW_MAX : (uint8_t)v);
+}
+}  // namespace mglow
 
 // ===================== Time sync =====================
 class TimeSync {
@@ -3534,6 +3759,14 @@ void setupOTA() {
 // Incremented by ButtonInput on each consume. Readable from WebUi /diag handler.
 static uint32_t g_buttonEventCount = 0;
 
+// Who last wrote to the clock over HTTP (v2.35.7). A status cue can only be
+// re-armed by a write, so when the inner ring chases without stopping these
+// fields in /diag name the client doing it instead of leaving it to guesswork.
+static char g_lastWriteRoute[24] = "";
+static char g_lastWriteIp[20] = "";
+static uint32_t g_lastWriteMs = 0;
+static uint32_t g_writeCount = 0;
+
 // ===================== Demo Mode =====================
 class DemoMode {
  public:
@@ -3934,6 +4167,16 @@ class WebUi {
 
   void setLuxSensor(LuxSensor *lux) { lux_ = lux; }
 
+  // Record an HTTP write: route, client, time, count. Called first thing in
+  // every POST handler that can arm a status cue (see g_lastWriteRoute).
+  void noteWrite(const char *route) {
+    ++g_writeCount;
+    g_lastWriteMs = millis();
+    snprintf(g_lastWriteRoute, sizeof(g_lastWriteRoute), "%s", route);
+    snprintf(g_lastWriteIp, sizeof(g_lastWriteIp), "%s",
+             server_.client().remoteIP().toString().c_str());
+  }
+
   void begin() {
 #if ENABLE_WIFI_UI
     Serial.println("[WiFi] Starting WiFi provisioning...");
@@ -4295,7 +4538,7 @@ class WebUi {
       uint8_t mid_amb_scale = ds.middleFaceScale;
       uint8_t inn_amb_scale = ds.innerFaceScale;
       String diagSsid = jsonEscape(WiFi.SSID());
-      char buf[1800];
+      char buf[2048];
       int n = snprintf(buf, sizeof(buf),
         "{\"uptime_sec\":%lu,\"firmware_version\":\"%s\",\"settings_version\":%u"
         ",\"time\":\"%02u:%02u:%02u\""
@@ -4312,6 +4555,9 @@ class WebUi {
         ",\"display_sleep\":%s"
         ",\"reel_active\":%s,\"master_fade\":%u,\"seam_trial\":%u,\"hand_trial\":%u"
         ",\"est_milliamps\":%lu,\"limiter_brightness\":%u,\"max_milliamps\":%u"
+        ",\"status_mode\":\"%s\",\"status_ms_left\":%d,\"status_arm_count\":%lu"
+        ",\"write_count\":%lu,\"last_write_route\":\"%s\",\"last_write_ip\":\"%s\""
+        ",\"last_write_sec_ago\":%ld"
         ",\"timezone\":\"%s\""
         ",\"settings_save_count\":%u}",
         (unsigned long)uptimeSec, FIRMWARE_VERSION, (unsigned)SETTINGS_VERSION,
@@ -4331,6 +4577,10 @@ class WebUi {
         (lux_ && lux_->displaySleeping()) ? "true" : "false",
         renderer_.reelModeActive() ? "true" : "false", (unsigned)renderer_.masterFade(), (unsigned)g_seamTrialBlack, (unsigned)g_handTrialMask,
         (unsigned long)g_lastEstMilliamps, (unsigned)g_lastLimiterBrightness, (unsigned)MAX_LED_MILLIAMPS,
+        renderer_.statusModeName(), (int)renderer_.statusMsLeft(millis()),
+        (unsigned long)renderer_.statusArmCount(),
+        (unsigned long)g_writeCount, g_lastWriteRoute, g_lastWriteIp,
+        g_lastWriteMs ? (long)((millis() - g_lastWriteMs) / 1000UL) : -1L,
         tzone::get().c_str(),
         (unsigned)settings_.saveCount());
       if (n < 0 || n >= (int)sizeof(buf)) {
@@ -4348,6 +4598,7 @@ class WebUi {
     });
 
     server_.on("/settings", HTTP_POST, [&]() {
+      noteWrite("/settings");
       // Never commit settings to flash while a firmware update is writing the
       // OTA partition. On the single-core C3 the two flash operations collide
       // and can corrupt the half-written OTA image (observed 2026-07-08:
@@ -4365,6 +4616,7 @@ class WebUi {
           return;
         }
       }
+      if (server_.hasArg("minuteGlow")) mglow::save(mglow::parse(server_.arg("minuteGlow")));
       settings_.update(applyPostedSettings(settings_.getPersisted()));
       settings_.clearPreview();  // a real save supersedes any in-flight preview
       if (!server_.hasArg("silent")) renderer_.setStatus(STATUS_SETTINGS_SAVED, 1300);
@@ -4377,14 +4629,17 @@ class WebUi {
     // in loop()). Safe during OTA — it never writes flash. Same arg set as
     // POST /settings; `ttl` ms optional (default 10000, clamped 1000..30000).
     server_.on("/settings/preview", HTTP_POST, [&]() {
+      noteWrite("/settings/preview");
       uint32_t ttl = server_.hasArg("ttl") ? (uint32_t)server_.arg("ttl").toInt() : 10000u;
       if (ttl < 1000u)  ttl = 1000u;
       if (ttl > 30000u) ttl = 30000u;
+      g_minuteGlowPreview = server_.hasArg("minuteGlow") ? mglow::parse(server_.arg("minuteGlow")) : g_minuteGlow;
       settings_.setPreview(applyPostedSettings(settings_.getPersisted()), millis(), ttl);
       model_.markDirty();
       sendClose(200, "text/plain", "ok");
     });
     server_.on("/settings/preview/clear", HTTP_POST, [&]() {
+      noteWrite("/settings/preview/clear");
       settings_.clearPreview();
       model_.markDirty();
       sendClose(200, "text/plain", "ok");
@@ -4407,6 +4662,7 @@ class WebUi {
     });
 
     server_.on("/settings/reset", HTTP_POST, [&]() {
+      noteWrite("/settings/reset");
       if (Update.isRunning()) { sendClose(503, "text/plain", "Firmware update in progress — settings locked"); return; }
       settings_.resetToDefaults();
       renderer_.setStatus(STATUS_SETTINGS_SAVED, 1300);
@@ -4415,6 +4671,7 @@ class WebUi {
     });
 
     server_.on("/settings/saveDefault", HTTP_POST, [&]() {
+      noteWrite("/settings/saveDefault");
       if (Update.isRunning()) { sendClose(503, "text/plain", "Firmware update in progress — settings locked"); return; }
       settings_.saveAsUserDefaults();
       renderer_.setStatus(STATUS_SETTINGS_SAVED, 1300);
@@ -4422,6 +4679,7 @@ class WebUi {
     });
 
     server_.on("/set", HTTP_POST, [&]() {
+      noteWrite("/set");
       if (!server_.hasArg("hour") || !server_.hasArg("minute") || !server_.hasArg("second")) {
         sendClose(400, "text/plain", "missing hour/minute/second");
         return;
@@ -4433,6 +4691,7 @@ class WebUi {
     });
 
     server_.on("/syncBrowser", HTTP_POST, [&]() {
+      noteWrite("/syncBrowser");
       if (!server_.hasArg("hour") || !server_.hasArg("minute") || !server_.hasArg("second")) {
         sendClose(400, "text/plain", "missing hour/minute/second");
         return;
@@ -4444,12 +4703,14 @@ class WebUi {
     });
 
     server_.on("/syncNtp", HTTP_POST, [&]() {
+      noteWrite("/syncNtp");
       bool ok = timeSync_.syncNow();
       renderer_.setStatus(ok ? STATUS_TIME_SYNC : STATUS_WIFI_FAIL, 1500);
       sendClose(ok ? 200 : 503, "text/plain", ok ? "ok" : "ntp unavailable");
     });
 
     server_.on("/addMinute", HTTP_POST, [&]() {
+      noteWrite("/addMinute");
       model_.addMinutes(1);
       timeSync_.noteManualSet();
       renderer_.setStatus(STATUS_BUTTON, 700);
@@ -4457,6 +4718,7 @@ class WebUi {
     });
 
     server_.on("/subMinute", HTTP_POST, [&]() {
+      noteWrite("/subMinute");
       model_.addMinutes(-1);
       timeSync_.noteManualSet();
       renderer_.setStatus(STATUS_BUTTON, 700);
@@ -4464,6 +4726,7 @@ class WebUi {
     });
 
     server_.on("/previewAnimation", HTTP_POST, [&]() {
+      noteWrite("/previewAnimation");
       const String type = server_.arg("type");
       const int    mode = server_.arg("mode").toInt();
       const uint32_t now = millis();
@@ -4513,6 +4776,7 @@ class WebUi {
     // and nothing is animating for that long, the clock returns to its face on
     // its own, so a closed/crashed browser can never strand it black.
     server_.on("/reel/begin", HTTP_POST, [&]() {
+      noteWrite("/reel/begin");
       uint32_t ms = server_.hasArg("ms") ? (uint32_t)server_.arg("ms").toInt() : 8000u;
       if (ms < 2000u)  ms = 2000u;
       if (ms > 20000u) ms = 20000u;
@@ -4523,6 +4787,7 @@ class WebUi {
     // steps that intentionally show the face (brightness cycle / idle / end card)
     // and at Live Run end/abort.
     server_.on("/reel/end", HTTP_POST, [&]() {
+      noteWrite("/reel/end");
       renderer_.endReel(millis());
       sendClose(200, "text/plain", "ok");
     });
@@ -4713,7 +4978,7 @@ class WebUi {
       ",\"darkRoomOff\":%u"
       ",\"secondTrailLength\":%u,\"secondTrailStyle\":%u"
       ",\"progressLevel\":%u,\"progressStyle\":%u,\"petalDepth\":%u"
-      ",\"timezone\":\"%s\",\"tzConfigured\":%s"
+      ",\"timezone\":\"%s\",\"tzConfigured\":%s,\"minuteGlow\":%u"
       ",\"hasUserDefaults\":%s}",
       s.dayBrightness, s.nightBrightness,
       s.nightStartHour, s.nightEndHour,
@@ -4745,6 +5010,7 @@ class WebUi {
       s.progressLevel, s.progressStyle, s.petalDepth,
       tzone::get().c_str(),
       tzone::configured() ? "true" : "false",
+      (unsigned)g_minuteGlow,
       settings_.hasUserDefaults() ? "true" : "false");
     if (n < 0 || n >= (int)sizeof(buf)) {
       // Truncated JSON breaks the whole web UI (loadSettings JSON.parse fails).
@@ -4887,6 +5153,11 @@ class FocusReminderScheduler {
     // Interval check: enough time since last fire?
     uint32_t intervalMs = static_cast<uint32_t>(s.focusReminder_intervalMinutes) * 60000UL;
     if (lastFireMs_ != 0 && now - lastFireMs_ < intervalMs) return;
+
+    // Never cut a running chime (or another nudge) in half (v2.35.7).
+    // Returning without touching lastFireMs_ defers the nudge rather than
+    // dropping it: the next loop fires it as soon as the display is free.
+    if (renderer_.animating()) return;
 
     // Fire animation (reuse existing renderer methods)
     triggerReminderAnimation(s.focusReminder_animation, now);
@@ -5084,6 +5355,12 @@ uint32_t lastTickMs = 0;
 uint32_t lastAnimationRenderMs = 0;
 uint32_t lastStatusLogMs = 0;
 static uint8_t lastMinute = 255;
+// A chime the clock owes but has not been able to play yet (see the scheduler
+// in loop()). 255 = nothing owed.
+static uint8_t pendingChimeMinute = 255;
+static uint32_t pendingChimeSetMs = 0;
+static uint8_t lastChimedMinute = 255;
+static uint32_t lastChimedMs = 0;
 
 static void setupDemoModeRoutes() {
   webUi.getServer().on("/demo/start", HTTP_POST, [](){
@@ -5237,6 +5514,8 @@ void setup() {
 #endif
   buttons.begin();
   settingsStore.begin();
+  g_minuteGlow = mglow::load();
+  g_minuteGlowPreview = g_minuteGlow;
   temperature.begin();
   luxSensor.begin();
   renderer.setLuxSensor(&luxSensor);
@@ -5358,25 +5637,60 @@ void loop() {
   // a rollback-capable bootloader is in use (see markBootValid()).
   if (lastAnimationRenderMs != 0 && now >= 10000) markBootValid();
 
-  // Check and fire focus reminders
-  reminderScheduler.checkAndFire(now);
-
   // Trigger interval animations (quarter, half-hour, hourly)
   const ClockTime time = timeModel.get();
   const ClockSettings &settings = settingsStore.get();
 
-  if (settings.intervalAnimationsEnabled && !renderer.animating()) {
-    if (time.minute != lastMinute && time.second == 0) {
+  // WHY THE MINUTE IS LATCHED SEPARATELY FROM THE FIRING (v2.35.7).
+  //
+  // The old gate was one test: minute changed AND second == 0 AND nothing
+  // animating - and it wrote lastMinute only when all three held. So anything
+  // on screen at the instant the minute turned (a focus nudge runs 2.3 s at an
+  // arbitrary second) made the clock forget the minute had changed at all, and
+  // that chime was lost rather than delayed. Now the minute change is latched
+  // on its own, what is owed is remembered, and it plays as soon as the
+  // display is free. A chime that cannot play within kChimeDeferMs is dropped
+  // instead of landing late enough to read as the wrong hour.
+  constexpr uint32_t kChimeDeferMs = 20000;
+  constexpr uint8_t kChimeLateSec = 5;
+
+  if (settings.intervalAnimationsEnabled) {
+    if (time.minute != lastMinute) {
+      // A minute change this far into the minute is a time jump (NTP
+      // correction, hand-set, first reading after boot), not the minute
+      // turning over. Latch it, but do not owe a chime for it.
+      const bool turnedOver = (lastMinute != 255) && (time.second <= kChimeLateSec);
       lastMinute = time.minute;
-      if (time.minute == 0) {
-        renderer.triggerHourAnimation(now);
-      } else if (time.minute == 30) {
-        renderer.triggerHalfHourAnimation(now);
-      } else if (time.minute % 15 == 0) {
-        renderer.triggerQuarterAnimation(now);
+      const bool alreadyChimed = (time.minute == lastChimedMinute) &&
+                                 (now - lastChimedMs < 120000UL);
+      if (turnedOver && time.minute % 15 == 0 && !alreadyChimed) {
+        pendingChimeMinute = time.minute;
+        pendingChimeSetMs = now;
       }
     }
+    if (pendingChimeMinute != 255) {
+      if (now - pendingChimeSetMs > kChimeDeferMs) {
+        Serial.printf("[Chime] :%02u dropped - display busy for %lus\n",
+                      (unsigned)pendingChimeMinute,
+                      (unsigned long)((now - pendingChimeSetMs) / 1000UL));
+        pendingChimeMinute = 255;
+      } else if (!renderer.animating()) {
+        const uint8_t m = pendingChimeMinute;
+        pendingChimeMinute = 255;
+        lastChimedMinute = m;
+        lastChimedMs = now;
+        if (m == 0)       renderer.triggerHourAnimation(now);
+        else if (m == 30) renderer.triggerHalfHourAnimation(now);
+        else              renderer.triggerQuarterAnimation(now);
+      }
+    }
+  } else {
+    pendingChimeMinute = 255;
   }
+
+  // Focus reminders come after the scheduled chimes, so when both are owed in
+  // the same instant the clock's own hour wins the display and the nudge waits.
+  reminderScheduler.checkAndFire(now);
 
   {
     int upDelta = buttons.consumeUp();

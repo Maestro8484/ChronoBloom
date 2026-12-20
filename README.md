@@ -20,18 +20,20 @@ tour](https://www.youtube.com/watch?v=FKXAHg8D2Fs) of every setting.
 
 ## Why I built it
 
-I hyperfocus, and I lose hours to the wrong thing. Alarms don't fix it. One lands mid-thought, I
-swipe it away, and I've already forgotten it. A change of light in the room does work. So I put it
-in the thing I already look up to. And to look pretty.
+I can be prone to distractibility and hyperfocus, losing an hour or three in my lair on a
+project, when all I meant to do was run downstairs and print something out. Next thing I know,
+my kid is asking "Dad, you said you were gonna print me those coloring pages."
+
+Alarms are for hard rules. One lands mid-thought, I swipe it away, and I've already forgotten it.
+Reminder nudges do something different: they guide focus and shift priorities. A change of light
+in the room does that. So I put it in the thing I already look up to. And to look pretty.
 
 The clock doesn't nag and there's nothing to dismiss. Every so often the light does something slow
 and obvious at the edge of your vision, and you get to decide what happens next. An alarm demands.
 A nudge asks. It helps that it's pretty, and that it's already on the wall doing a job, so I never
 resent it going off.
 
-The version that gets me is small and ordinary: I went downstairs to print a coloring page, found a
-project on the way, and came back up an hour later empty-handed. The project will still be there
-tomorrow. My kids being this age won't.
+The project will still be there tomorrow. My kids being this age won't.
 
 ChronoBloom is a clock built by a dad to keep time, and to keep life above the project at hand.
 Look up. Shift gears. Tend to what matters.
@@ -107,7 +109,7 @@ The rings arrive pre-assembled with 3-wire JST connectors, so nothing here is fi
 2. **Wire it.** Follow [Wiring](#wiring). Ring data leaves GPIO10, ideally through the 300 ohm resistor, the rings feed from the XIAO's 5V pin, and the sensor takes 3V3.
    *Check:* meter on continuity across 5V and GND before you plug anything in. No beep means no short.
 3. **Flash the firmware.** Easiest is the browser flasher at [maestro8484.github.io/ChronoBloom/flasher](https://maestro8484.github.io/ChronoBloom/flasher/). Building from source works too, see [Flash it](#flash-it).
-   *Check:* within a few seconds the rings glow blue, or the browser offers to set up WiFi. Blue means the firmware is alive.
+   *Check:* within a few seconds the rings glow teal while the browser offers to set up WiFi, then blue if you skip it. Either color means the firmware is alive. A source build with your WiFi already filled in shows neither and goes straight to the clock face.
 4. **Get it on WiFi.** Use the browser WiFi setup if it appears, or join the `esp32c3-clock-setup` network and pick yours. See [WiFi setup](#wifi-setup).
    *Check:* `http://esp32c3-v3-8inch.local/` opens the web UI.
 5. **Set your time zone.** In the web UI, Time & light, Time zone. Pick a zone or paste your own.
@@ -136,7 +138,7 @@ Build environment: `esp32c3_v3_15inch`
 
 ### 3D print files
 
-Current 8" set: [docs/publish/ChronoBloom_3D_Files/ChronoBloom_8inch/V13/](docs/publish/ChronoBloom_3D_Files/ChronoBloom_8inch/V13/). Six printable parts plus an assembly 3MF with the print profiles already set, a second 3MF showing the stack in assembly order, and SVGs of the flat parts for anyone cutting rather than printing. 15" set: [ChronoBloom_15inch/](docs/publish/ChronoBloom_3D_Files/ChronoBloom_15inch/). Print settings and the front-diffuser rules are in [docs/PRINTING.md](docs/PRINTING.md). CC BY 4.0, credit Steve Manley (see [NOTICE](NOTICE)).
+Current 8" set: [docs/publish/ChronoBloom_3D_Files/ChronoBloom_8inch/V13/](docs/publish/ChronoBloom_3D_Files/ChronoBloom_8inch/V13/). Six printable parts (the back cover comes in two versions, pick one) plus one assembly 3MF that holds every part with the print profiles already set, and SVGs of the flat parts for anyone cutting rather than printing. 15" set: [ChronoBloom_15inch/](docs/publish/ChronoBloom_3D_Files/ChronoBloom_15inch/). Print settings and the front-diffuser rules are in [docs/PRINTING.md](docs/PRINTING.md). CC BY 4.0, credit Steve Manley (see [NOTICE](NOTICE)).
 
 Two of those parts do opposite jobs and the names matter. The **reflector** sits behind the LEDs and shapes the light into pointed hands, and that's the part remixed from Steve Manley's design. The **front diffuser** is a separate thin white sheet over the face that softens the pixels into a bloom. That one's mine, and it's the fussy one to print.
 
@@ -207,6 +209,8 @@ Full pin maps, LED indexing, power math, and assembly notes: [docs/HARDWARE.md](
 
 Easiest way: [maestro8484.github.io/ChronoBloom/flasher](https://maestro8484.github.io/ChronoBloom/flasher/). Chrome or Edge on a desktop, plug the board in over USB-C, click the button. No install.
 
+To update an 8 inch clock that is already running without building anything, download the plain `chronobloom-8inch-vX.Y.Z.bin` from the latest [release](https://github.com/Maestro8484/ChronoBloom/releases) (never the one ending in `-merged`) and upload it at `http://esp32c3-v3-8inch.local/update`. That keeps your settings. Flashing again from the browser flasher starts the clock over. A 15 inch clock updates from a source build; the release files are 8 inch only.
+
 If you'd rather build from source, that path stays fully open too. Needs [PlatformIO](https://platformio.org/) (VS Code extension or CLI).
 
 ```
@@ -251,7 +255,7 @@ Then open the web UI: `http://esp32c3-v3-8inch.local/` (or the IP from your rout
 
 Everything is set from here. No app, no account, no cloud. It is one page served off the clock itself, so it works on a phone or a laptop on the same network.
 
-![The ChronoBloom web UI, with the main controls labelled](docs/images/chronobloom_webui_callouts.png)
+![The ChronoBloom web UI, with the main controls labeled](docs/images/chronobloom_webui_callouts.png)
 
 Quick controls sit at the top for the things you change often. The four sections below them hold the rest: motion and nudges, colors and rings, time and light, and system tools like firmware updates and settings backup.
 
@@ -259,7 +263,7 @@ There's a full tour of it on video, about three and a half minutes, every settin
 
 **One thing to know before you hang it up.** There's no password on any of this. Anyone who can reach the clock on your network can open the page, change every setting, read which network it's joined to, and push new firmware to it. That's a deliberate trade for a thing that lives on your wall and gets set up once, and it's the same trade most LAN gadgets make, but it does mean this belongs on your home network and not on the open internet. Don't port-forward it.
 
-If an update ever leaves it unable to boot, there's no automatic rollback. Plug it into USB and flash it again with the [browser flasher](https://maestro8484.github.io/ChronoBloom/flasher/), which is the same two minutes as the first flash.
+If an update ever leaves it unable to boot, there's no automatic rollback. Plug it into USB and flash it again with the [browser flasher](https://maestro8484.github.io/ChronoBloom/flasher/), which is the same two minutes as the first flash. That starts the clock over, so set up WiFi again and load your Full backup afterward.
 
 ## If it doesn't work
 

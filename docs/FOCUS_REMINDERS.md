@@ -28,7 +28,7 @@ The **Focus nudges** row in the Quick controls at the top of the page turns nudg
 ### 3. Save
 - Click the **Save reminder** button (since v2.31.0 the main Save button writes these fields too; Save reminder stays as a convenience)
 - Settings save to device memory (persist across power-off/reboot)
-- The first nudge fires as soon as the current day and hour match your window, no full-interval wait. After that the interval counts from the last fire or acknowledgment, on device uptime, not wall-clock marks like :00 or :30. A reboot restarts the cadence.
+- The first nudge fires as soon as the current day and hour match your window, no full-interval wait. After that the interval counts from the last fire, on device uptime, not wall-clock marks like :00 or :30. A reboot restarts the cadence.
 
 ### 4. Test
 - Click the preview arrow next to the Reminder animation dropdown to fire the nudge on the device right now
@@ -80,7 +80,7 @@ All six are capped at ~80% brightness so they read as a swell, never an alarm, a
 - **No quiet mode:** Reminder fires even during night/sleep hours inside your window (tighten the start/end window, or use the separate night-brightness schedule as a workaround).
 - **Day filter needs NTP:** The day-of-week comes from the NTP-synced clock. If the clock has never synced (offline boot, time set by hand), the day filter is skipped and the reminder fires on any selected-hours day.
 - **No snooze:** Once fired, interval resets. No way to delay the next fire.
-- **Escalation is gentle and new (v2.31.0):** From the second unacknowledged nudge on, the same swell plays a second time about 6 seconds after the first. It asks twice; it never gets brighter. Press either clock button during a nudge, or within about 15 seconds after, to acknowledge: escalation clears and the interval restarts. That press does not adjust the time; the next one does, as usual. Before v2.31.0 every nudge was identical and played once. Still an ask, not an alarm.
+- **Nothing to dismiss (v2.33.0):** Every nudge is the same ask, the tenth the same as the first. There is no button acknowledgment and no escalation (both came in v2.31.0 and were removed in v2.33.0): a nudge is not something you call off, and the clock buttons set the time and nothing else.
 - **Brief visual takeover:** While a reminder plays (~2-4.4s) the animation owns the display, but it's non-blocking, so Wi-Fi, the web UI, and time-keeping keep running throughout.
 
 ## Troubleshooting
@@ -89,7 +89,7 @@ All six are capped at ~80% brightness so they read as a swell, never an alarm, a
 - **Check 1:** Is it enabled? (Motion & nudges card, "Enable focus reminders" checkbox)
 - **Check 2:** Is the clock's current time within the start/end window? (the time readout at the top of the page)
 - **Check 3:** Is today a selected day? (verify days-of-week checkboxes)
-- **Check 4:** Has a full interval passed since the last fire or acknowledgment? (The first nudge after enabling fires as soon as the window matches.)
+- **Check 4:** Has a full interval passed since the last fire? (The first nudge after enabling fires as soon as the window matches.)
 - **Check 5:** Open Serial monitor (115200 baud), watch for `[FocusReminder] Fired at...` log
 
 ### Settings not saving
@@ -118,7 +118,6 @@ Decode: Fired at 2:30 PM on a 60-minute interval. Use to verify timing.
 - [ ] Quiet/sleep mode exemption
 - [ ] Custom labels ("Lunch break", "Leave house", etc.)
 - [x] Test-now button (the preview arrow next to the animation dropdown fires the reminder on the device)
-- [x] Gentle escalation + button acknowledgment (v2.31.0)
 - [ ] Soft audio alert (buzzer) option
 - [ ] Snooze/delay next fire
 - [ ] Integration with Home Assistant automations
