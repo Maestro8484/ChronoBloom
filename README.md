@@ -238,7 +238,7 @@ Inner ring shows blue during update, green on success, red on failure. Device re
 
 ## WiFi setup
 
-No credentials in code. On first boot the clock listens over the same USB cable for a browser-based WiFi setup (the flasher page above may offer this right after flashing). Type your network name and password there and you're done.
+No credentials in code. On first boot the clock listens over the same USB cable for a browser-based WiFi setup (the flasher page above may offer this right after flashing). Pick your network from the list it shows, type the password, and you're done.
 
 If that doesn't show up, or you skip it, the clock opens its own captive portal instead:
 

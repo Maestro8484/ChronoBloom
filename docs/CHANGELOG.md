@@ -4,6 +4,26 @@
 
 > This is the working log of the build, kept as written. Some entries name scripts, tools and notes that live only in the maintainer's copy and are not in this repository.
 
+## [2.37.0] - 2026-12-19 (Browser WiFi setup: network list, success reported, transport rewritten from the published spec)
+
+### Added
+- **The browser's WiFi box lists nearby networks.** Asked for the list, the clock now runs a background scan and sends each network's name, signal strength and whether it needs a password, strongest first, one entry per name, hidden networks left out, at most 20. Before, it always answered with an empty list, so the box only offered "join other". During a connection attempt it still answers empty at once, so a scan cannot disturb the attempt. After a failed attempt the clock stops the radio's retrying so the next scan can run; the chip will not scan while it is still trying to connect, and the list would otherwise come back empty.
+
+Tested on a bare XIAO ESP32-C3 with no stored WiFi: a scripted Improv client passed 13 of 13 checks (state, device info, the network list, bad and partial packets, a failed connection attempt, and the list again after it), and the browser flow was run by hand: the box listed networks, connected, and opened the clock's page.
+
+> 2.36.3 below was never released; its changes ship in 2.37.0.
+
+## [2.36.3] - 2026-12-19 (Improv serial transport rewritten from the published spec, not released)
+
+### Fixed
+- **The browser's WiFi setup never told the browser it had worked.** When the clock joined the network during its boot window, the window's loop stopped at once and the clock never sent the browser "Provisioned" and its address, and the main loop then switched Improv off before servicing it. So the clock got online, but the browser's dialog sat on "connecting" and then said it timed out. Present since browser WiFi setup was added in 2.29.0; the earlier bench pass used a script that only checked the clock got online. The handler now gets one more pass after the boot window ends on a connection, and the main loop services it before switching it off.
+
+### Changed
+- **Browser WiFi setup over USB (Improv serial): packet reader and writer rewritten.** The earlier version's comment said its framing was ported from ESPHome's improv_serial component, which is GPLv3; this project is Apache-2.0, so the reader and writer were rewritten from the published Improv serial spec (improv-wifi.com/serial) instead of relabeled. Command decoding, result encoding and the checksum rule come from the Apache-2.0 improv-wifi SDK. The connection-attempt steps are the same steps as before, moved into their own functions. The new reader hunts for the `IMPROV` header byte by byte, checks the version and checksum, and drops a partial packet that goes quiet for 250 ms with nothing more waiting. Each packet goes out in one write, so a log line should not land inside it. Versions 2.29.0 to 2.36.2, already public, still carry the old code.
+- **RPC results no longer carry one unused trailing zero byte** after their strings, matching the spec's layout.
+
+Built clean for both sizes. Tested on a board as part of 2.37.0, above.
+
 ## [2.36.2] - 2026-12-19 (Web UI text: the nudge copy stops promising a button acknowledgment)
 
 ### Fixed
