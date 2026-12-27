@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Flash ChronoBloom</title>
-<meta name="description" content="Flash the ChronoBloom clock firmware to a XIAO ESP32-C3 from your browser. No toolchain, no compiler.">
+<meta name="description" content="Flash the ChronoBloom clock firmware to a XIAO ESP32-C3 from your browser, with nothing to install.">
 <style>
   :root { color-scheme: dark; }
   body { margin:0; background:#0d1117; color:#dbe7f7;
@@ -37,10 +37,10 @@
 <div class="wrap">
 
   <h1>Flash ChronoBloom</h1>
-  <p class="sub">Puts the clock firmware on a Seeed XIAO ESP32-C3, from this page. No compiler, no toolchain, nothing to install.</p>
+  <p class="sub">Puts the clock firmware on a Seeed XIAO ESP32-C3 straight from this page, with nothing to install on your computer.</p>
 
   <div class="unsupported" id="unsupported">
-    <strong>This browser cannot flash.</strong> Flashing uses Web Serial, which today only Chrome, Edge and Opera implement, on desktop. Safari and Firefox do not, and neither does any browser on iOS. Open this page in Chrome or Edge on a computer.
+    <strong>This browser cannot flash.</strong> Flashing needs a browser that can talk to a USB port, and today that's only Chrome, Edge and Opera on a computer. Safari and Firefox can't, and neither can any browser on an iPhone or iPad. Open this page in Chrome or Edge on a computer.
   </div>
 
   <div class="unsupported" id="loadfail">
@@ -54,20 +54,20 @@
       <span slot="not-allowed">This page has to be served over HTTPS to flash.</span>
     </esp-web-install-button>
     <p class="note" id="ver" style="margin:14px 0 0"></p>
-    <p class="note" style="margin:6px 0 0">This binary is the 8-inch build. The 15-inch variant currently needs building from source with PlatformIO.</p>
+    <p class="note" style="margin:6px 0 0">This is the firmware for the 8 inch clock. The 15 inch one has to be built from the source code with PlatformIO for now.</p>
   </div>
-  <p class="note">Plug the board into a USB-C port first, then press the button and pick the serial port that appears. Flashing takes about a minute.</p>
+  <p class="note">If the clock is already built, unplug its charger from the stand first. Plug the board into a USB-C port on the computer, then press the button and pick the serial port that appears. Flashing takes about a minute.</p>
 
   <h2>Before you start</h2>
   <ul>
-    <li>A Seeed XIAO ESP32-C3. This binary is built for that exact board and no other.</li>
+    <li>A Seeed XIAO ESP32-C3. The firmware is made for that exact board and no other.</li>
     <li>A USB-C cable that carries data. Charge-only cables are the single most common reason no port shows up.</li>
     <li>Chrome or Edge, on a desktop.</li>
   </ul>
 
   <h2>What happens after it flashes</h2>
   <ol>
-    <li>Right after flashing, the browser may offer to set up WiFi itself, no phone needed. If that box shows up, pick your network from its list (or type the name under "Join other"), enter the password, and skip ahead to the last step. Do it promptly: the clock only listens to the browser for a short while, and while it is listening the rings hold <strong>teal</strong>.</li>
+    <li>Right after flashing, the browser may offer to set up WiFi itself, no phone needed. If that box shows up, pick your network from its list (or type the name under "Join other"), enter the password, and skip ahead to step 6. Do it promptly: the clock only listens to the browser for a short while, and while it is listening the rings hold <strong>teal</strong>.</li>
     <li>If that box never shows up, or you close it, or it sits there and then says it timed out, nothing is broken. The rings turn <strong>blue</strong> and the clock opens a setup network of its own. That route always works, so use it and carry on below.</li>
     <li>On your phone, join the WiFi network <code>esp32c3-clock-setup</code>. It has no password.</li>
     <li>A setup page opens by itself. If it does not, go to <code>http://192.168.4.1</code>.</li>
@@ -86,14 +86,14 @@
     <tr><td>No port in the list</td><td>Charge-only USB cable, or the board is not plugged in. Try another cable first.</td></tr>
     <tr><td>Port is there, flashing fails</td><td>Close anything else holding the port: a serial monitor, Arduino IDE, PlatformIO.</td></tr>
     <tr><td>Flash failed or got interrupted</td><td>No harm done. A failed flash cannot brick the board. Run the flasher again and pick the erase option.</td></tr>
-    <tr><td>Button does nothing</td><td>Not Chrome or Edge, or the page is not on HTTPS.</td></tr>
+    <tr><td>Button does nothing</td><td>You're not in Chrome or Edge on a computer.</td></tr>
     <tr><td>Browser WiFi box timed out</td><td>The clock only listens to the browser for a short while after it boots, so a slow answer misses it. The flash itself was fine. Wait for the blue rings and set WiFi up on the clock's own network instead.</td></tr>
     <tr><td>Flashed, but no lights</td><td>Check the wiring from the board's 5V pin to the rings. One USB-C charger powers everything, there is no separate LED supply.</td></tr>
     <tr><td>Lights, but wrong positions</td><td>Wiring or LED order. See <a href="https://github.com/Maestro8484/ChronoBloom/blob/main/docs/HARDWARE.md">HARDWARE.md</a>.</td></tr>
   </table>
 
   <h2>Building from source instead</h2>
-  <p>You do not need to, but everything is there: <a href="https://github.com/Maestro8484/ChronoBloom">github.com/Maestro8484/ChronoBloom</a>. PlatformIO, <code>pio run -e esp32c3_v3_8inch</code>. That path is for changing the firmware, not for using the clock.</p>
+  <p>You don't need to, but the code is all public at <a href="https://github.com/Maestro8484/ChronoBloom">github.com/Maestro8484/ChronoBloom</a> and it builds with PlatformIO (<code>pio run -e esp32c3_v3_8inch</code>). That's for anyone who wants to change the firmware.</p>
 
 </div>
 

@@ -91,9 +91,9 @@ Measured off the rings themselves with calipers, not copied from the kit listing
 
 Any WS2812B rings in 60/24/12 counts at those diameters will fit. The seats were sized to the rings in the WESIRI 241-LED kit from the BOM, so that kit drops straight in.
 
-> Assembly here is words only for now. Photos of a full build are coming, and my guess is
-> within a week or so of 2026-07-31. If you are reading this well after that and there are
-> still no pictures, chase me. Until then, read the spacer orientation note twice.
+> Assembly here is words only. There are photos of the reflector, the rings, the board and the stand
+> on the [Hackster page](https://www.hackster.io/joe-schmidt2/chronobloom-an-led-ring-clock-that-nudges-you-to-look-up-ebe86d).
+> Read the spacer orientation note twice.
 
 ## The spacer, and which way round it goes
 

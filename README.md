@@ -59,18 +59,18 @@ looks better in person, and that's the one thing here I can't show you.
 - Web UI on your LAN for colors, brightness, animations, and per-ring settings
 - Seven face themes, six named for real blooming flowers (Moonflower, Cherry Blossom, Ember Dahlia, Lotus Pond, Sunflower, Bird of Paradise) and built from that flower's own colors
 - Eleven curated contrast presets, plus nine colors you can set one ring element at a time
-- Animation palettes are radial: petals on the outer ring, throat on the inner, stamen at the
-  center, color ramping rim to core so a chime or a nudge reads as the clock blooming
+- The animations treat the rings like a flower, with petals on the outer ring, the throat on the inner
+  and the stamen at the center, so a chime or a nudge looks like the clock blooming
 - Quarter-hour, half-hour, and top-of-hour chime animations (3/3/5 styles)
 - A light sensor drives auto-brightness. Pitch black room, LEDs sleep. Light returns, clock wakes.
-- Focus Reminders: visual nudge animations at intervals you pick, built for interrupting hyperfocus. A peripheral ask, not an alarm.
-- WiFi setup in the browser at flash time, or via captive portal on first boot. No hardcoding credentials.
+- Focus Reminders: visual nudge animations at intervals you pick, built for interrupting hyperfocus. They ask from the edge of your vision and there's nothing to dismiss.
+- WiFi setup in the browser at flash time, or via captive portal on first boot. Your WiFi password never has to go in the code.
 - OTA firmware updates from a browser after the first USB flash
-- Settings persist in EEPROM, with a user-saved defaults slot
+- Settings are saved on the clock and survive a power cut, and you can save your own set of defaults
 
 ## How this compares
 
-[WLED](https://kno.wled.ge/) is a brilliant effects engine with a huge ecosystem, and it beats this project on effect count and community by a mile, but a ring clock like this one is a usermod you compile yourself. [Clockwise](https://github.com/jnthas/clockwise) is a browser-flashable 64x64 matrix clock, and nothing here touches its pixel-art faces. ChronoBloom is clock-first for this three-ring shape: per-ring hands, chimes, focus nudges, a per-frame power budget, lux sleep, and its own browser flasher. If you want an LED playground, run WLED. If you want this clock, this is its firmware.
+[WLED](https://kno.wled.ge/) is a brilliant effects engine with a huge ecosystem, and it beats this project on effect count and community by a mile, but a ring clock like this one is a usermod you compile yourself. [Clockwise](https://github.com/jnthas/clockwise) is a browser-flashable 64x64 matrix clock, and nothing here touches its pixel-art faces. ChronoBloom only does this one three-ring clock, and everything in it (the hands on each ring, the chimes, the focus nudges, the power limit, sleeping in a dark room and its own browser flasher) was made for that. If you want to play with LED effects I'd run WLED, and if you want this clock, this is the firmware for it.
 
 ## Bill of materials
 
@@ -100,7 +100,7 @@ Plus a 3D printer, a spool of basic PLA, a bit of white PLA for the front diffus
 
 Six steps from a box of parts to a running clock. Each one has a check. If a check fails, jump to the matching row in [If it doesn't work](#if-it-doesnt-work).
 
-**What you need to be able to do:** print, and ideally solder a little. Flashing needs no toolchain, it's a web page.
+**What you need to be able to do:** print, and ideally solder a little. Flashing is done from a web page, so there's nothing to install.
 
 The rings arrive pre-assembled with 3-wire JST connectors, so nothing here is fine-pitch or fiddly. Soldering the chain is about getting a joint that stays put in a clock hanging on a wall for years, not about making the connection possible in the first place. If you buy the XIAO with pins presoldered, and use the prewired buttons from the BOM, you can get most of the way with a scrap of protoboard and Dupont jumpers. You can force Dupont pins into the JST housings too, but they are the wrong size for it and it will let you down eventually, so solder the ring chain if you can.
 
@@ -114,14 +114,14 @@ The rings arrive pre-assembled with 3-wire JST connectors, so nothing here is fi
    *Check:* `http://esp32c3-v3-8inch.local/` opens the web UI.
 5. **Set your time zone.** In the web UI, Time & light, Time zone. Pick a zone or paste your own.
    *Check:* the clock shows your correct local time within a few seconds. No reboot needed.
-6. **Fit the front diffuser and close it up.** The thin printed white PLA sheet sits over the rings.
+6. **Fit the front diffuser and close it up.** Seat the rings in the reflector, add the spacer with its flat side away from the front of the clock, lay the thin white PLA diffuser over the face and bolt it all into the frame ring. See "Holding it together" under [3D print files](#3d-print-files).
    *Check:* the light blooms soft and even, with no single LED points poking through.
 
 ## Two builds
 
 ### 8" build (start here)
 
-The recommended path, and the one the files here are tuned for. The scale is what it is: sized so the rings from the 241-LED kit seat precisely, not to suit any particular printer. Largest part is 209 mm square, which fits a 220 mm bed (Ender 3 class) and sits comfortably on a 256 mm one. Single NeoPixel chain of 97 LEDs: the three rings, then the center pixel. A thin white PLA front diffuser over the face. A desk kickstand ships with the files; there's no wall-mount feature in the 8" parts, so hanging it is on you. Weighs about 500g.
+The recommended path, and the one the files here are tuned for. The scale is what it is: sized so the rings from the 241-LED kit seat precisely, not to suit any particular printer. Largest part is 209 mm square, which fits a 220 mm bed (Ender 3 class) and sits comfortably on a 256 mm one. Single NeoPixel chain of 97 LEDs: the three rings, then the center pixel. A thin white PLA front diffuser over the face. A desk stand comes with the files. The second back cover has openings for the buttons and is the one for a wall, although it has no hanger on it, so hanging it is on you. Weighs about 500g.
 
 Build environment: `esp32c3_v3_8inch`
 
@@ -263,7 +263,7 @@ There's a full tour of it on video, about three and a half minutes, every settin
 
 **One thing to know before you hang it up.** There's no password on any of this. Anyone who can reach the clock on your network can open the page, change every setting, read which network it's joined to, and push new firmware to it. That's a deliberate trade for a thing that lives on your wall and gets set up once, and it's the same trade most LAN gadgets make, but it does mean this belongs on your home network and not on the open internet. Don't port-forward it.
 
-If an update ever leaves it unable to boot, there's no automatic rollback. Plug it into USB and flash it again with the [browser flasher](https://maestro8484.github.io/ChronoBloom/flasher/), which is the same two minutes as the first flash. That starts the clock over, so set up WiFi again and load your Full backup afterward.
+If an update ever leaves it unable to boot, there's no automatic rollback. Unplug the charger from the stand, connect the clock to a computer over USB and flash it again with the [browser flasher](https://maestro8484.github.io/ChronoBloom/flasher/), which takes about as long as the first flash. That starts the clock over, so set up WiFi again and load your Full backup afterward.
 
 ## If it doesn't work
 
@@ -289,28 +289,28 @@ The likeliest snags, keyed to the build steps above.
 - [docs/ANIMATIONS.md](docs/ANIMATIONS.md): animation catalog and triggers
 - [docs/API.md](docs/API.md): web endpoints, settings JSON, client examples
 - [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md): when it doesn't work
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): codebase structure, for contributors
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how the code is laid out, for anyone changing it
 - [docs/FOCUS_REMINDERS.md](docs/FOCUS_REMINDERS.md): the focus-nudge feature in depth
 - [docs/HISTORY.md](docs/HISTORY.md): the full decade-long design story
 - [docs/CHANGELOG.md](docs/CHANGELOG.md): version history
 
 ## Support
 
-One person built and maintains this as a hobby project. Support is best effort. Open an issue with the bug report or build help template and I'll get to it when I can. No SLA, no promises, but I do read everything.
+One person built and maintains this as a hobby project. Support is best effort. Open an issue with the bug report or build help template and I'll get to it when I can. I can't promise how fast, but I do read everything.
 
 If ChronoBloom saved you time, you can [buy me a coffee](https://buymeacoffee.com/maestro8484). Never expected, always appreciated.
 
 ## Origin story and credits
 
-**Steve Manley** built the original NeoPixel Ring Clock in 2015 (Arduino Nano, DS3234 RTC, 3D printed frame). The electronics weren't the draw (ESP32s and addressable LEDs were already familiar territory). It was his 3D-printed design: the way the reflector shapes and throws the LED glow into crisp pointed hands, like a real clock. The printed reflector in this repo, the part that casts and shapes the light, is a remix of his design. The front diffuser is a separate part and a separate job, and that one is mine.
+**Steve Manley** built the original NeoPixel Ring Clock in 2015 (Arduino Nano, DS3234 RTC, 3D printed frame). The electronics weren't the draw (ESP32s and addressable LEDs were already familiar territory). It was his 3D-printed design: the way the reflector shapes and throws the LED glow into crisp pointed hands, like a real clock. The printed reflector here, the part that casts and shapes the light, is a remix of his design. The front diffuser is a separate part and a separate job, and that one is mine.
 
 From there, a decade of builds by **Maestro8484**:
 
 - **First edition**: Arduino Nano + RTC + two buttons. Setting time through interrupt-driven buttons was fiddly, but it ran for 2-3 years.
 - **ESP8266 port**: same clock, new brain. Ran fine for years; never needed WiFi features.
-- **8" build**: the replicable one, and what this repo targets. Sized until the off-the-shelf rings seated precisely. Largest part measures 209 mm square, about 8 inches, which is where the name comes from. Alongside it, a custom 10" glow-in-dark wall clock built around Steve's reflector with UV LEDs behind the frame.
+- **8" build**: the one anybody can build, and the one these files are for. Sized until the off-the-shelf rings seated precisely. Largest part measures 209 mm square, about 8 inches, which is where the name comes from. Alongside it, a custom 10" glow-in-dark wall clock built around Steve's reflector with UV LEDs behind the frame.
 - **15" build**: the 8" design scaled ~198% so the outer ring pitch exactly matches side-lit WS2812B strip LED spacing. Much print-and-diffuser trial and error; parchment paper beat every 3D-printed diffuser from 0.8mm down to 0.2mm.
-- **ChronoBloom (2026)**: ground-up rewrite on the XIAO ESP32-C3: web UI, NTP, OTA, lux-sensor auto-brightness, Focus Reminders. The two buttons stay as a hardware fallback.
+- **ChronoBloom (2026)**: started over, mostly from scratch, on the XIAO ESP32-C3, with the web page, time and updates over WiFi, dimming from the light sensor and Focus Reminders. The two buttons stay as a hardware fallback.
 
 Thanks to Steve for the design that started all of this. Attribution: [NOTICE](NOTICE). Full story: [docs/HISTORY.md](docs/HISTORY.md).
 

@@ -21,7 +21,7 @@
 ```
 curl -X POST "http://esp32c3-v3-8inch.local/settings" -d "dayBrightness=150"
 ```
-Or hold both buttons on boot for 3 seconds to factory reset EEPROM to defaults.
+Or factory reset it with the buttons: hold UP while you plug it in, wait for the rings to turn red, then add DOWN and hold both for 3 seconds. Never hold DOWN while plugging it in.
 
 ---
 
