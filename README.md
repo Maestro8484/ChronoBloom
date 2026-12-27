@@ -1,6 +1,6 @@
 # ChronoBloom
 
-A 3-ring NeoPixel wall clock on the Seeed XIAO ESP32-C3. Seconds and minutes share the outer 60-LED ring, the way they share one track of marks on a real clock, and the hour hand is a spoke across the 24 and the 12. Web UI, NTP sync, OTA updates, ambient-light auto dimming, and Focus Reminder nudges for when you lose track of time. The diffused rings bloom like a flower, hence the name.
+A 3-ring NeoPixel clock on the Seeed XIAO ESP32-C3. Seconds and minutes share the outer 60-LED ring, the way they share one track of marks on a real clock, and the hour hand is a spoke across the 24 and the 12. Web UI, NTP sync, OTA updates, ambient-light auto dimming, and Focus Reminder nudges for when you lose track of time. The diffused rings bloom like a flower, hence the name.
 
 ![ChronoBloom 8-inch build, Sunflower theme](docs/images/hero.jpg)
 
