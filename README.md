@@ -152,6 +152,8 @@ The LED rings drop straight into the recessed seats in the printed core, no forc
 
 ## Wiring
 
+![The XIAO ESP32-C3 soldered to a piece of protoboard, with the ring and power wires coming off it](docs/images/wiring.jpg)
+
 ```
 XIAO Pin    GPIO    Function                Notes
 ─────────────────────────────────────────────────────────────
